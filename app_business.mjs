@@ -377,6 +377,7 @@ window.closeModal = () => {
 window.saveMenuItem = async () => {
     const db = getDB();
     const id = document.getElementById('modal-id').value;
+    const orgCode = document.getElementById('modal-org-scope')?.value || 'ORG_RESTAURANT';
     const name = document.getElementById('modal-name').value;
     const category = document.getElementById('modal-category').value;
     const price = parseFloat(document.getElementById('modal-price').value);
@@ -387,13 +388,14 @@ window.saveMenuItem = async () => {
     if (modalState.mode === 'edit') {
         const itemIndex = db.menu.findIndex(m => m.id === id);
         if (itemIndex > -1) {
-            db.menu[itemIndex] = { ...db.menu[itemIndex], name, category, price, gstRate, active };
+            db.menu[itemIndex] = { ...db.menu[itemIndex], name, category, price, gstRate, active, orgCode, billing_entity: orgCode };
             targetItem = db.menu[itemIndex];
         }
     } else {
         targetItem = {
             id: 'm_' + Date.now(),
             name, category, price, gstRate, active,
+            orgCode, billing_entity: orgCode,
             type: 'veg', preparationTime: 10
         };
         db.menu.push(targetItem);
@@ -1266,6 +1268,7 @@ const renderModalDOM = () => {
     let saveFunc = '';
     if (modalState.type === 'menu') {
         const item = modalState.data || { id: '', name: '', category: 'Tiffins', price: 0, gstRate: 5, active: true };
+        const orgVal = item.orgCode || item.billing_entity || 'ORG_RESTAURANT';
         title = modalState.mode === 'add' ? 'Add Menu Item' : 'Edit Menu Item';
         saveFunc = 'window.saveMenuItem()';
         
@@ -1273,6 +1276,17 @@ const renderModalDOM = () => {
         
         bodyHTML = `
             <input type="hidden" id="modal-id" value="${item.id}">
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label class="form-label" style="font-weight: 600;">Organization & Service Scope *</label>
+                <select id="modal-org-scope" class="form-select" style="font-weight: 500;">
+                    <option value="ORG_RESTAURANT" ${orgVal === 'ORG_RESTAURANT' ? 'selected' : ''}>Sri Nathi Restaurant (Dine-In & Counter POS)</option>
+                    <option value="ORG_CATERING" ${orgVal === 'ORG_CATERING' ? 'selected' : ''}>Sri Nathi Catering Services (Events & Bulk Meals Only)</option>
+                    <option value="ORG_HYBRID_REST_CAT" ${orgVal === 'ORG_HYBRID_REST_CAT' ? 'selected' : ''}>Both Restaurant & Catering Services (Hybrid)</option>
+                    <option value="ORG_KUDAGU" ${orgVal === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee (Coffee, Tea, Beverages, Sweets & Savouries)</option>
+                    <option value="ORG_DHABA" ${orgVal === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba (Highway Dhaba Specialities)</option>
+                </select>
+                <div style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Determines whether item bills under Restaurant, Catering, Kudagu Coffee, or Dhaba.</div>
+            </div>
             <div class="form-group">
                 <label class="form-label">Item Name</label>
                 <input type="text" id="modal-name" class="form-input" value="${item.name}" placeholder="e.g. Masala Dosa">

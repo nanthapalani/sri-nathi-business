@@ -46,6 +46,77 @@ class UniversalPrintSpooler {
 
     const alignmentClass = paperSize === '58mm' ? 'print-receipt-58mm' : 'print-receipt-80mm';
 
+    // Multi-Entity Automated Split Billing Support: Check if linked sub-invoices exist
+    const subInvoices = orderData.sub_invoices || (orderData.metadata && orderData.metadata.sub_invoices);
+    if (Array.isArray(subInvoices) && subInvoices.length > 1) {
+      const subSlipsHtml = subInvoices.map((sub, sIdx) => {
+        const subItems = sub.items || [];
+        return `
+          <div style="padding-bottom: 8px;">
+            <div class="print-center print-bold" style="font-size: 14px;">${sub.entity_name || (sub.billing_entity === 'ORG_KUDAGU' ? 'KUDAGU COFFEE' : 'SRI NATHI RESTAURANT')}</div>
+            <div class="print-center" style="font-size: 10px;">${branchName} ${sub.unit_id ? '(' + sub.unit_id + ')' : ''}</div>
+            ${sub.gstin ? `<div class="print-center" style="font-size: 10px;">GSTIN: <strong>${sub.gstin}</strong></div>` : ''}
+            <div class="print-divider"></div>
+            <div style="display: flex; justify-content: space-between; font-size: 10.5px;">
+              <span>Sub-Bill: <strong>${sub.id || sub.invoice_number || 'N/A'}</strong></span>
+              <span>${orderData.date || new Date().toLocaleDateString('en-IN')}</span>
+            </div>
+            <table class="print-table" style="margin-top: 4px;">
+              <thead>
+                <tr><th>Item</th><th class="print-center">Qty</th><th class="print-right">Rate</th><th class="print-right">Amount</th></tr>
+              </thead>
+              <tbody>
+                ${subItems.map(si => `
+                  <tr>
+                    <td>${si.name}</td>
+                    <td class="print-center">${si.qty}</td>
+                    <td class="print-right">${Number(si.price || 0).toFixed(2)}</td>
+                    <td class="print-right">${(Number(si.total || si.price * si.qty) || 0).toFixed(2)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+            <div style="display: flex; justify-content: space-between; font-size: 10.5px; margin-top: 4px;">
+              <span>Subtotal:</span><span class="print-right">Rs. ${Number(sub.subtotal || 0).toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 10.5px;">
+              <span>GST (5%):</span><span class="print-right">Rs. ${Number(sub.gst_amount || 0).toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: bold; margin-top: 2px;">
+              <span>Total:</span><span class="print-right">Rs. ${Number(sub.total_amount || 0).toFixed(2)}</span>
+            </div>
+          </div>
+          ${sIdx < subInvoices.length - 1 ? `
+            <div style="border-top: 2px dashed #64748b; margin: 10px 0; text-align: center; position: relative;">
+              <span style="background: #fff; padding: 0 6px; font-size: 9px; color: #64748b; font-family: monospace;">TEAR SLIP · PERFORATED SEPARATION</span>
+            </div>
+          ` : ''}
+        `;
+      }).join('');
+
+      const splitHtmlContent = `
+        <div class="${alignmentClass}">
+          ${isReprint ? '<div class="print-center print-bold" style="font-size: 13px; color: #b91c1c; border: 1px dashed #b91c1c; padding: 2px 4px; margin-bottom: 6px;">*** DUPLICATE / REPRINT ***</div>' : ''}
+          <div class="print-center" style="font-size: 11px; font-weight: 700; color: #0284c7; margin-bottom: 4px;">MULTI-ENTITY TAX COMPLIANCE SLIP</div>
+          ${subSlipsHtml}
+          <div class="print-divider"></div>
+          <div style="display: flex; justify-content: space-between; font-size: 14px;" class="print-bold">
+            <span>CONSOLIDATED TOTAL:</span>
+            <span class="print-right">Rs. ${grandTotal.toFixed(2)}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px;">
+            <span>Payment Mode:</span>
+            <span class="print-right"><strong>${orderData.paymentMode || orderData.payment_method || 'CASH'}</strong></span>
+          </div>
+          <div class="print-divider"></div>
+          <div class="print-center" style="font-size: 10px; margin-top: 6px;">${footerMsg}</div>
+          <div class="print-center" style="font-size: 9px; color: #94a3b8; margin-top: 2px;">Powered by Sri Nathi Enterprise Split Billing</div>
+        </div>
+      `;
+      this.triggerUniversalPrint(splitHtmlContent, 'POS Multi-Entity Receipt');
+      return;
+    }
+
     const htmlContent = `
       <div class="${alignmentClass}">
         ${isReprint ? '<div class="print-center print-bold" style="font-size: 13px; color: #b91c1c; border: 1px dashed #b91c1c; padding: 2px 4px; margin-bottom: 6px;">*** DUPLICATE / REPRINT ***</div>' : ''}

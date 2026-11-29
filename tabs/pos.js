@@ -13,6 +13,7 @@ export const renderPosTab = () => {
     // Category pills logic
     const categories = ['All', 'Tiffins', 'Meals', 'Beverages', 'Snacks', 'Desserts'];
     const activeCategory = window.posCategoryFilter || 'All';
+    const activeOrg = window.posOrgFilter || 'All';
     
     const categoryPillsHTML = categories.map(cat => `
         <button class="pill-btn ${activeCategory === cat ? 'active' : ''}" 
@@ -32,6 +33,13 @@ export const renderPosTab = () => {
         }
         if (activeCategory !== 'All') {
             if (m.category !== activeCategory) return false;
+        }
+        if (activeOrg !== 'All') {
+            const itemOrg = m.orgCode || m.org_code || m.billingEntity || m.billing_entity || m.orgScope || m.org_scope || 'ORG_RESTAURANT';
+            if (activeOrg === 'ORG_RESTAURANT' && itemOrg !== 'ORG_RESTAURANT' && itemOrg !== 'ORG_HYBRID_REST_CAT') return false;
+            if (activeOrg === 'ORG_CATERING' && itemOrg !== 'ORG_CATERING' && itemOrg !== 'ORG_HYBRID_REST_CAT') return false;
+            if (activeOrg === 'ORG_KUDAGU' && itemOrg !== 'ORG_KUDAGU') return false;
+            if (activeOrg === 'ORG_DHABA' && itemOrg !== 'ORG_DHABA') return false;
         }
         return true;
     });
@@ -61,11 +69,20 @@ export const renderPosTab = () => {
         <div class="settings-content-area">
             <!-- Category Filter Bar & Search -->
             <div style="display: flex; justify-content: space-between; margin-bottom: 16px; align-items: center; flex-wrap: wrap; gap: 12px;">
-                <div style="display: flex; gap: 6px; overflow-x: auto;">
+                <div style="display: flex; gap: 6px; overflow-x: auto; align-items: center;">
                     ${categoryPillsHTML}
                 </div>
-                <div style="width: 260px;">
-                    <input type="text" class="form-input" placeholder="Search product or code..." value="${window.searchQuery || ''}" oninput="window.setSearchQuery(this.value)">
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <select class="form-select" style="width: auto; min-width: 175px; padding: 6px 10px; font-size: 12px; font-weight: 600;" onchange="window.posOrgFilter=this.value; window.renderTabContentDOM();">
+                        <option value="All" ${activeOrg === 'All' ? 'selected' : ''}>All Organizations</option>
+                        <option value="ORG_RESTAURANT" ${activeOrg === 'ORG_RESTAURANT' ? 'selected' : ''}>Sri Nathi Restaurant</option>
+                        <option value="ORG_CATERING" ${activeOrg === 'ORG_CATERING' ? 'selected' : ''}>Sri Nathi Catering</option>
+                        <option value="ORG_KUDAGU" ${activeOrg === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee</option>
+                        <option value="ORG_DHABA" ${activeOrg === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba</option>
+                    </select>
+                    <div style="width: 220px;">
+                        <input type="text" class="form-input" placeholder="Search product or code..." value="${window.searchQuery || ''}" oninput="window.setSearchQuery(this.value)">
+                    </div>
                 </div>
             </div>
 
@@ -94,6 +111,7 @@ export const renderPosTab = () => {
                             <th style="width: 100px;">Item Code</th>
                             <th>Product Name</th>
                             <th>Category</th>
+                            <th>Organization Scope</th>
                             <th>Unit Price</th>
                             <th>GST Slab</th>
                             <th style="text-align: center;">POS Status</th>
@@ -104,12 +122,23 @@ export const renderPosTab = () => {
                     </thead>
                     <tbody>
                         ${filteredMenu.length === 0 ? `
-                            <tr><td colspan="10" style="text-align:center; padding: 48px; color: var(--text-muted);">No catalog items match the search criteria.</td></tr>
+                            <tr><td colspan="11" style="text-align:center; padding: 48px; color: var(--text-muted);">No catalog items match the search criteria.</td></tr>
                         ` : filteredMenu.map(m => {
                             const isSwiggy = m.isAvailableSwiggy !== false && m.is_available_swiggy !== false;
                             const isZomato = m.isAvailableZomato !== false && m.is_available_zomato !== false;
                             const isActive = m.active !== false;
                             const code = m.itemCode || m.item_number || m.id || '-';
+                            const itemOrg = m.orgCode || m.org_code || m.billingEntity || m.billing_entity || m.orgScope || m.org_scope || 'ORG_RESTAURANT';
+                            let orgBadge = '<span style="background: rgba(59, 130, 246, 0.1); color: #2563eb; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;">Restaurant</span>';
+                            if (itemOrg === 'ORG_CATERING') {
+                                orgBadge = '<span style="background: rgba(147, 51, 234, 0.1); color: #7c3aed; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;">Catering</span>';
+                            } else if (itemOrg === 'ORG_HYBRID_REST_CAT') {
+                                orgBadge = '<span style="background: rgba(16, 185, 129, 0.1); color: #059669; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;">Rest & Catering</span>';
+                            } else if (itemOrg === 'ORG_KUDAGU') {
+                                orgBadge = '<span style="background: rgba(217, 119, 6, 0.1); color: #b45309; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;">Kudagu Coffee</span>';
+                            } else if (itemOrg === 'ORG_DHABA') {
+                                orgBadge = '<span style="background: rgba(234, 88, 12, 0.1); color: #c2410c; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;">Dhaba</span>';
+                            }
                             return `
                                 <tr>
                                     <td>
@@ -120,6 +149,7 @@ export const renderPosTab = () => {
                                     <td style="font-weight: 600; color: var(--text-main); font-family: monospace;">${code}</td>
                                     <td style="font-weight: 600; color: #0f172a;">${m.name || ''}</td>
                                     <td><span style="background: #f1f5f9; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500;">${m.category || 'General'}</span></td>
+                                    <td>${orgBadge}</td>
                                     <td style="font-weight: 700; color: #0f172a;">${formatINR(m.price || 0)}</td>
                                     <td style="color: #64748b;">${m.gstRate || m.gst_rate || 5}%</td>
                                     

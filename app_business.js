@@ -4,17 +4,17 @@ import { initAuth } from './auth.js';
 import { initSync, syncBackend } from './sync.js';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js';
-import { renderPosTab } from './tabs/pos.js';
-import { renderBranchesTab } from './tabs/branches.js';
-import { renderBillingRulesTab } from './tabs/billing_rules.js';
-import { renderDataStudioTab } from './tabs/data_studio.js';
-import { renderAccessTab } from './tabs/access.js';
-import { renderIntegrationsTab } from './tabs/integrations.js';
-import { renderBrandingTab } from './tabs/branding.js';
-import { renderActivityTab } from './tabs/activity.js';
-import { renderInfrastructureTab } from './tabs/infrastructure.js';
-import { renderArchiveTab } from './tabs/archive.js';
+import { renderOverviewTab } from './tabs/overview.js?v=25';
+import { renderPosTab } from './tabs/pos.js?v=25';
+import { renderBranchesTab } from './tabs/branches.js?v=25';
+import { renderBillingRulesTab } from './tabs/billing_rules.js?v=25';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=25';
+import { renderAccessTab } from './tabs/access.js?v=25';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=25';
+import { renderBrandingTab } from './tabs/branding.js?v=25';
+import { renderActivityTab } from './tabs/activity.js?v=25';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=25';
+import { renderArchiveTab } from './tabs/archive.js?v=25';
 
 window.currentTab = 'overview';
 window.searchQuery = '';
@@ -94,7 +94,19 @@ export const openModal = (type, mode = 'add', data = null) => {
     if (type === 'menu') {
         title = mode === 'add' ? 'Add Product Item' : 'Edit Product Item';
         const item = data || {};
+        const orgVal = item.orgCode || item.org_code || item.billingEntity || item.billing_entity || item.orgScope || item.org_scope || 'ORG_RESTAURANT';
         bodyHTML = `
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label class="form-label" style="font-weight: 600;">Organization & Service Scope *</label>
+                <select id="modal-menu-org" class="form-select" style="font-weight: 500;">
+                    <option value="ORG_RESTAURANT" ${orgVal === 'ORG_RESTAURANT' ? 'selected' : ''}>Sri Nathi Restaurant (Dine-In & Counter POS)</option>
+                    <option value="ORG_CATERING" ${orgVal === 'ORG_CATERING' ? 'selected' : ''}>Sri Nathi Catering Services (Events & Bulk Meals Only)</option>
+                    <option value="ORG_HYBRID_REST_CAT" ${orgVal === 'ORG_HYBRID_REST_CAT' ? 'selected' : ''}>Both Restaurant & Catering Services (Hybrid)</option>
+                    <option value="ORG_KUDAGU" ${orgVal === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee (Coffee, Tea, Beverages, Sweets & Savouries)</option>
+                    <option value="ORG_DHABA" ${orgVal === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba (Highway Dhaba Specialities)</option>
+                </select>
+                <div style="font-size: 11px; margin-top: 4px; color: #64748b;">Determines whether item bills under Restaurant, Catering, Kudagu Coffee, or Dhaba.</div>
+            </div>
             <div class="form-group" style="margin-bottom: 14px;">
                 <label class="form-label">Product Name *</label>
                 <input type="text" id="modal-menu-name" class="form-input" value="${item.name || ''}" placeholder="e.g. Masala Dosa">
@@ -192,6 +204,7 @@ window.validateItemCode = async (code, excludeId) => {
 };
 
 window.saveMenuItemModal = async (mode, existingId) => {
+    const orgCode = document.getElementById('modal-menu-org')?.value || 'ORG_RESTAURANT';
     const name = document.getElementById('modal-menu-name').value.trim();
     const category = document.getElementById('modal-menu-category').value;
     const price = parseFloat(document.getElementById('modal-menu-price').value || 0);
@@ -218,6 +231,9 @@ window.saveMenuItemModal = async (mode, existingId) => {
         gst_rate: gstRate,
         itemCode: itemCode || id,
         item_number: itemCode || id,
+        orgCode,
+        org_scope: orgCode,
+        billing_entity: orgCode,
         active: true,
         isAvailableSwiggy: true,
         isAvailableZomato: true,
@@ -232,7 +248,7 @@ window.saveMenuItemModal = async (mode, existingId) => {
         if (idx >= 0) db.menu[idx] = { ...db.menu[idx], ...itemData };
         else db.menu.push(itemData);
 
-        await SecureAPIConnector.upsert('menu', id, itemData);
+        await SecureAPIConnector.upsert('menu', id, [itemData]);
         await saveDB(db);
         window.closeModal();
         showSuccessOverlay('Product item saved successfully');

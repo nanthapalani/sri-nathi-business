@@ -340,6 +340,16 @@ window.openAddStaffModal = () => {
                     <label class="form-label">Full Name *</label>
                     <input type="text" id="staff-modal-name" class="form-input" placeholder="e.g. Ramesh Kumar">
                 </div>
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label">Payroll Legal Entity *</label>
+                    <select id="staff-modal-org" class="form-select">
+                        <option value="ORG_RESTAURANT">Sri Nathi Restaurant</option>
+                        <option value="ORG_CATERING">Sri Nathi Catering Services</option>
+                        <option value="ORG_DHABA">Sri Nathi Dhaba</option>
+                        <option value="ORG_KUDAGU">Kudagu Coffee</option>
+                        <option value="ORG_VENTURES">Nantha Ventures India Pvt Ltd (Corporate MGMT)</option>
+                    </select>
+                </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Role *</label>
@@ -394,13 +404,18 @@ window.saveNewStaff = async () => {
     try {
         const db = getDB();
         db.employees = db.employees || [];
+        const orgCode = document.getElementById('staff-modal-org') ? document.getElementById('staff-modal-org').value : 'ORG_RESTAURANT';
+        const canSwitch = (role === 'Top Management' || role === 'admin');
+
         const newEmp = {
             id: empId,
             empId,
             name,
             role,
+            org_code: orgCode,
             assignedUnitId: unitId,
             assigned_unit_id: unitId,
+            can_switch_outlets: canSwitch,
             password: pass,
             isLocked: false,
             is_locked: false,
