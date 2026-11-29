@@ -196,7 +196,7 @@ class UniversalPrintSpooler {
 
         <div class="print-divider"></div>
         <div class="print-center" style="font-size: 10px; margin-top: 6px;">${footerMsg}</div>
-        <div class="print-center" style="font-size: 9px; color: #94a3b8; margin-top: 2px;">Powered by Sri Nathi Operations</div>
+        <div class="print-center" style="font-size: 9px; color: #94a3b8; margin-top: 2px;">Powered by Sri Nathi Sales</div>
       </div>
     `;
 

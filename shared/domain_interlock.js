@@ -1,13 +1,13 @@
 // shared/domain_interlock.js
 // Top-Level Zero-Trust Concurrent Domain Interlock Middleware
-// Ensures enterprise administrative portals (Operations, HRMS, Finance) cannot be concurrently operated in unshielded sessions.
+// Ensures enterprise administrative portals (Sales, HRMS, Finance) cannot be concurrently operated in unshielded sessions.
 
 (function(global) {
   const STORAGE_KEY = 'sri_nathi_domain_interlock_state';
   const CHANNEL_NAME = 'sri_nathi_domain_interlock_channel';
   
   const DomainInterlock = {
-    currentDomain: 'operations',
+    currentDomain: 'sales',
     channel: null,
     isLocked: false,
     activeRemoteDomain: null,
@@ -164,7 +164,7 @@
         });
       }
       if (typeof window !== 'undefined') {
-        alert(" Security Notice: Your session in this window was terminated from the primary Operations Terminal to prevent unauthorized concurrent domain access.");
+        alert(" Security Notice: Your session in this window was terminated from the primary Sales Terminal to prevent unauthorized concurrent domain access.");
         try {
           window.close();
         } catch(e) {}
@@ -173,7 +173,7 @@
           document.body.innerHTML = `
             <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100vh; background:#0f172a; color:#f8fafc; font-family:sans-serif; text-align:center; padding:20px;">
               <h1 style="font-size:28px; color:#ef4444; margin-bottom:12px;"> Session Terminated</h1>
-              <p style="max-width:480px; color:#94a3b8; font-size:15px; line-height:1.6;">This administrative domain session was terminated by the primary Operations console to enforce single-domain concurrency security policies. You may now close this tab.</p>
+              <p style="max-width:480px; color:#94a3b8; font-size:15px; line-height:1.6;">This administrative domain session was terminated by the primary Sales console to enforce single-domain concurrency security policies. You may now close this tab.</p>
             </div>
           `;
         }
@@ -236,7 +236,7 @@
             
             <button id="btn-interlock-terminate-remote" style="width: 100%; padding: 14px 20px; border-radius: 12px; font-size: 14px; font-weight: 600; background: #ef4444; border: none; color: #ffffff; cursor: pointer; transition: all 0.2s; box-shadow: 0 10px 20px -5px rgba(239, 68, 68, 0.4); display: flex; align-items: center; justify-content: center; gap: 8px;" onmouseover="this.style.background='#dc2626'" onmouseout="this.style.background='#ef4444'">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
-              Terminate ${domainName} & Resume Operations
+              Terminate ${domainName} & Resume Sales
             </button>
           </div>
         </div>
@@ -255,9 +255,9 @@
         btnCheck.addEventListener('click', () => {
           this.syncStateFromStorage();
           if (!this.isLocked) {
-            alert("✅ Session verified closed. Operations unlocked.");
+            alert("Session verified closed. Sales unlocked.");
           } else {
-            alert(`ℹ️ The ${domainName} Portal session is still active in another tab. Close that tab or click Terminate below.`);
+            alert(`The ${domainName} Portal session is still active in another tab. Close that tab or click Terminate below.`);
           }
         });
       }
@@ -265,7 +265,7 @@
       const btnTerminate = modal.querySelector('#btn-interlock-terminate-remote');
       if (btnTerminate) {
         btnTerminate.addEventListener('click', () => {
-          const confirmKill = confirm(`Are you sure you want to terminate the remote ${domainName} session and resume operations here?`);
+          const confirmKill = confirm(`Are you sure you want to terminate the remote ${domainName} session and resume sales here?`);
           if (confirmKill) {
             this.terminateRemoteSession();
           }

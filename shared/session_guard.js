@@ -21,14 +21,14 @@ class SessionGuard {
     init() {
         // Feature Scope Guard:
         // Inactivity Screen Auto-Lock is strictly scoped to the Business Console / Admin portals.
-        // It must NOT run on Operations Portal (Kitchen, POS, Billing, Dispatch tables require persistent live screens).
+        // It must NOT run on Sales Portal (Kitchen, POS, Billing, Dispatch tables require persistent live screens).
         const currentPath = (window.location.pathname || '').toLowerCase();
-        const isOperationsPortal = currentPath.includes('operation') || 
+        const isSalesPortal = currentPath.includes('sales') || currentPath.includes('operation') || 
                                    currentPath === '/' || 
-                                   currentPath.endsWith('operations.html') || 
-                                   currentPath.endsWith('index_operations.html');
-        if (isOperationsPortal) {
-            // Disarm and permanently clear any leftover lock flag on operations portal
+                                   currentPath.endsWith('sales.html') || currentPath.endsWith('operations.html') || 
+                                   currentPath.endsWith('index_sales.html') || currentPath.endsWith('index_operations.html');
+        if (isSalesPortal) {
+            // Disarm and permanently clear any leftover lock flag on sales portal
             try {
                 sessionStorage.removeItem('sri_nathi_session_locked');
                 localStorage.removeItem('sri_nathi_session_locked');
@@ -152,7 +152,7 @@ class SessionGuard {
 
     lockScreen() {
         const currentPath = (window.location.pathname || '').toLowerCase();
-        if (currentPath.includes('operation') || currentPath === '/' || currentPath.endsWith('operations.html') || currentPath.endsWith('index_operations.html')) {
+        if (currentPath.includes('sales') || currentPath.includes('operation') || currentPath === '/' || currentPath.endsWith('sales.html') || currentPath.endsWith('operations.html') || currentPath.endsWith('index_sales.html') || currentPath.endsWith('index_operations.html')) {
             try {
                 sessionStorage.removeItem('sri_nathi_session_locked');
                 localStorage.removeItem('sri_nathi_session_locked');
@@ -247,7 +247,7 @@ class SessionGuard {
                         body: JSON.stringify({
                             empId: String(empId),
                             password: password,
-                            targetPortal: 'operations',
+                            targetPortal: 'sales',
                             require_2fa: false
                         })
                     }).catch(() => null);

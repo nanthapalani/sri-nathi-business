@@ -85,7 +85,7 @@ const get_allowed_keys_for_current_origin = () => {
   } else if (port === "8004" || hostname.includes("customer-hub")) {
     return ["customers", "reviews", "enquiries", "units", "catering_orders"];
   } else {
-    // Operations Portal (port 8000) has full access
+    // Sales Portal (port 8000) has full access
     return [
       "units", "employees", "hr_requests", "menu", "vehicles", 
       "customers", "catering_orders", "invoices", "audit_logs", 
@@ -262,7 +262,7 @@ export const SecureAPIConnector = {
     if (typeof window !== 'undefined' && !window.location.pathname.includes('universal_login')) {
       const returnUrl = encodeURIComponent(window.location.pathname + window.location.search + window.location.hash);
       try { sessionStorage.setItem('sri_nathi_valid_login_path', '/universal_login.html'); } catch(_) {}
-      window.location.replace(`/universal_login.html?portal=operations&expired=1&returnUrl=${returnUrl}`);
+      window.location.replace(`/universal_login.html?portal=sales&expired=1&returnUrl=${returnUrl}`);
     }
   },
   async fetch(url, options = {}) {
@@ -388,7 +388,7 @@ export const SecureAPIConnector = {
         'X-Device-Id': getDeviceId(),
         'X-Client-Fingerprint': generateDeviceFingerprint()
       },
-      body: JSON.stringify({ empId: usernameOrEmail, password, targetPortal: targetPortal || 'operations', clientFingerprint: generateDeviceFingerprint() })
+      body: JSON.stringify({ empId: usernameOrEmail, password, targetPortal: targetPortal || 'sales', clientFingerprint: generateDeviceFingerprint() })
     });
   },
   async getArchiveManifest(entity, unitId) {
@@ -1323,7 +1323,7 @@ export const addEmployee = (empData, managerId) => {
         subject: "Welcome to Sri Nathi Family!",
         sender: "HR Admin",
         timestamp: new Date().toISOString(),
-        body: `Dear ${empData.name},\n\nWelcome to Sri Nathi! We are thrilled to have you join us as a ${empData.role} in the ${empData.department || 'Operations'} department.\n\nYour Employee ID is: ${id}\nDefault password is: 1234\n\nPlease log in to your portal and update your password immediately.\n\nBest regards,\nTop Management`
+        body: `Dear ${empData.name},\n\nWelcome to Sri Nathi! We are thrilled to have you join us as a ${empData.role} in the ${empData.department || 'Sales'} department.\n\nYour Employee ID is: ${id}\nDefault password is: 1234\n\nPlease log in to your portal and update your password immediately.\n\nBest regards,\nTop Management`
       }
     ],
     ...empData

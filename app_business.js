@@ -23,7 +23,7 @@ window.posCategoryFilter = 'All';
 const tabTitles = {
     overview: 'Executive Administration Overview',
     pos: 'Product Catalog & Pricing Management',
-    branches: 'Business Locations & Operational Units',
+    branches: 'Business Locations & Sales Units',
     billing_rules: 'Tax & Invoicing Policies',
     data_studio: 'Master Data Explorer',
     access: 'User Roles & Access Permissions',
@@ -413,7 +413,7 @@ window.openCommandPalette = () => {
     const commands = [
         { label: 'Bulk Price Adjustment Calculator', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(window.openBulkPriceModal, 150);" },
         { label: 'Add New Product Item', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openModal('menu', 'add'), 150);" },
-        { label: 'Add Business Location / Branch', category: 'Operations', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal('add'), 150);" },
+        { label: 'Add Business Location / Branch', category: 'Sales', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal('add'), 150);" },
         { label: 'Explore Invoices Master Ledger', category: 'Ledger', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable('invoices'), 150);" },
         { label: 'Explore Staff & Personnel Ledger', category: 'Personnel', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable('employees'), 150);" },
         { label: 'Configure Tax & Invoice Formulas', category: 'Billing', action: "window.closeModal(); window.navigateTab('billing_rules');" },

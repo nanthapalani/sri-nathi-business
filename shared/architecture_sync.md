@@ -1,13 +1,13 @@
-# Sri Nathi Operations Portal - Global Architecture Sync
+# Sri Nathi Sales Portal - Global Architecture Sync
 
 This document serves as the cross-training knowledge base for all active sub-agents (Tony Pro, Stark, DB Agent, PDF Agent).
 
 ## 1. Frontend Architecture (Tony Pro's Domain)
 - **Tech Stack:** Vanilla JavaScript (ES6 Modules), HTML5, CSS3, Vite.
-- **Routing:** Hash-based. Entry points are `app_operations_v3.js` and `business_module/app_business.js`.
+- **Routing:** Hash-based. Entry points are `app_sales_v3.js` and `business_module/app_business.js`.
 - **Integrations Hub:** `business_module/tabs/platform/integrations.js` handles API configurations for Zomato/Swiggy.
-- **PDF Preview Modal:** Built in `operations module/order_detail.html` using an `<iframe>` to stream PDFs from the backend securely.
-- **Reporting UI:** `operations_analytics.js` has dedicated "Export PDF" and "Export CSV" capabilities.
+- **PDF Preview Modal:** Built in `sales module/order_detail.html` using an `<iframe>` to stream PDFs from the backend securely.
+- **Reporting UI:** `sales_analytics.js` has dedicated "Export PDF" and "Export CSV" capabilities.
 
 ## 2. Backend API Architecture (Stark's Domain)
 - **Tech Stack:** Python 3.9, FastAPI, Uvicorn (running on 127.0.0.1:8000).
@@ -17,7 +17,7 @@ This document serves as the cross-training knowledge base for all active sub-age
 
 ## 3. Database Architecture (DB Agent's Domain)
 - **Tech Stack:** PostgreSQL Cluster, accessed via Python `psycopg2`.
-- **Partitioning Strategy:** High-volume tables (`finance.invoices`, `operations.aggregator_orders`, `operations.catering_orders`) are horizontally partitioned by `unit_id` (e.g., `_karur`, `_coimbatore`). A `_default` partition is mandatory for fallback safety.
+- **Partitioning Strategy:** High-volume tables (`finance.invoices`, `sales.aggregator_orders`, `sales.catering_orders`) are horizontally partitioned by `unit_id` (e.g., `_karur`, `_coimbatore`). A `_default` partition is mandatory for fallback safety.
 - **CRUD Operations (`crud.py`):** Uses `pg_upsert_record` which dynamically maps Python dictionaries to actual PostgreSQL columns using `TABLE_SCHEMA_MAP` in `security.py`.
 - **Data Cleanup:** All fake diagnostic data (simulated orders, webhook test logs, API audit logs, and seed invoices) have been permanently hard-deleted to maintain production integrity.
 

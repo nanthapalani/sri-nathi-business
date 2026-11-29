@@ -6,11 +6,11 @@ export const renderDataStudioTab = () => {
     // Supported enterprise collections
     const tables = [
         { key: 'invoices', label: 'Invoices & Sales', schema: 'public' },
-        { key: 'catering_orders', label: 'Catering Orders', schema: 'operations' },
+        { key: 'catering_orders', label: 'Catering Orders', schema: 'sales' },
         { key: 'employees', label: 'Staff & Personnel', schema: 'hrs' },
         { key: 'customers', label: 'Customer Directory', schema: 'customer' },
-        { key: 'inventory', label: 'Inventory Items', schema: 'operations' },
-        { key: 'vendors', label: 'Suppliers & Vendors', schema: 'operations' },
+        { key: 'inventory', label: 'Inventory Items', schema: 'sales' },
+        { key: 'vendors', label: 'Suppliers & Vendors', schema: 'sales' },
         { key: 'utility_bills', label: 'Operating Expenses', schema: 'finance' },
         { key: 'units', label: 'Business Locations', schema: 'public' },
         { key: 'audit_logs', label: 'System Audit Trail', schema: 'public' }
@@ -154,7 +154,7 @@ window.openStudioEditModal = (row) => {
             </div>
             <div class="modal-body" style="padding: 24px;">
                 <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
-                    Modify attributes for master ledger record <code>${tableKey}</code>. Changes synchronize across all operational units.
+                    Modify attributes for master ledger record <code>${tableKey}</code>. Changes synchronize across all sales units.
                 </p>
                 <div class="form-group" style="margin-bottom: 20px;">
                     <label class="form-label">Record JSON Structure</label>

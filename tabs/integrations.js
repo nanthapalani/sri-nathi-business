@@ -107,7 +107,7 @@ export const renderIntegrationsTab = () => {
                     </div>
                     <div class="form-group">
                         <label class="form-label">Sender Email Address</label>
-                        <input type="email" id="int-smtp-user" class="form-input" value="${config.smtpUser || 'operations@srinathi.com'}">
+                        <input type="email" id="int-smtp-user" class="form-input" value="${config.smtpUser || 'sales@srinathi.com'}">
                     </div>
                 </div>
             </div>

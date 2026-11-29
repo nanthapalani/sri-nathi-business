@@ -20,7 +20,7 @@ export const renderOverviewTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Executive Administration Overview</h1>
-                    <p>Enterprise system summary, master catalog statistics, and operational management modules.</p>
+                    <p>Enterprise system summary, master catalog statistics, and sales management modules.</p>
                 </div>
                 <div class="page-header-actions">
                     <button class="btn btn-secondary" onclick="window.openCommandPalette()">
@@ -46,7 +46,7 @@ export const renderOverviewTab = () => {
                     <div class="monogram-badge badge-green">${icons.branch}</div>
                     <div>
                         <div class="metric-strip-val">${units.length} Units</div>
-                        <div class="metric-strip-label">Operational Locations</div>
+                        <div class="metric-strip-label">Sales Locations</div>
                     </div>
                 </div>
 
@@ -197,7 +197,7 @@ export const renderOverviewTab = () => {
                 <!-- Right: Real-time Operational Stream Drawer -->
                 <div class="meta-section-card">
                     <div class="meta-section-header">
-                        <h2>Live Operations Stream</h2>
+                        <h2>Live Sales Stream</h2>
                         <span class="system-pulse-pill"><span class="pulse-indicator"></span> Real-Time</span>
                     </div>
                     <div style="padding: 12px 16px; display: flex; flex-direction: column; max-height: 480px; overflow-y: auto;">

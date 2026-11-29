@@ -90,7 +90,7 @@ export const renderInfrastructureTab = () => {
             <!-- Header Block -->
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>System Reliability & Operations Studio</h1>
+                    <h1>System Reliability & Sales Studio</h1>
                     <p>Live network response telemetry, offline transaction queue, POS hardware connectivity, and disaster recovery snapshots.</p>
                 </div>
                 <div class="page-header-actions">
@@ -150,7 +150,7 @@ export const renderInfrastructureTab = () => {
                 </div>
             </div>
 
-            <!-- 2. Split Workspace: Branch Hardware Matrix (Left) + Operations Deck (Right) -->
+            <!-- 2. Split Workspace: Branch Hardware Matrix (Left) + Sales Deck (Right) -->
             <div style="display: grid; grid-template-columns: 1fr 380px; gap: 32px; margin-bottom: 32px; align-items: start;">
                 <!-- Left: Branch Unit & Terminal Connectivity Matrix -->
                 <div class="meta-section-card">

@@ -1,4 +1,4 @@
-// shared/motion.js - Zero-Dependency Vanilla WAAPI & FLIP Motion Engine for Sri Nathi Operations Portal
+// shared/motion.js - Zero-Dependency Vanilla WAAPI & FLIP Motion Engine for Sri Nathi Sales Portal
 
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
 
