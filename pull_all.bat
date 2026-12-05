@@ -42,7 +42,7 @@ if defined IIS_BIZ_PATH   echo   IIS Business Path : !IIS_BIZ_PATH!
 
 REM --- 2. Resolve & Pull Backend ---
 echo.
-echo [2/5] Updating Backend (sri-nathi-backend)...
+echo [2/5] Updating Backend [sri-nathi-backend]...
 set "BACKEND_DIR="
 call :DETECT_IF_URL "%SCRIPT_DIR%" "sri-nathi-backend" BACKEND_DIR
 if not defined BACKEND_DIR call :FIND_GIT "C:\SriNathi\backend" BACKEND_DIR
@@ -61,7 +61,7 @@ if defined BACKEND_DIR (
 
 REM --- 3. Resolve, Pull & Mirror Sales Portal ---
 echo.
-echo [3/5] Updating Sales Portal (sri-nathi-operations / sri-nathi-sales)...
+echo [3/5] Updating Sales Portal [sri-nathi-operations / sri-nathi-sales]...
 set "SALES_DIR="
 if defined IIS_SALES_PATH call :FIND_GIT "!IIS_SALES_PATH!" SALES_DIR
 if not defined SALES_DIR call :FIND_GIT "C:\inetpub\wwwroot\sri-nathi-sales" SALES_DIR
@@ -93,7 +93,7 @@ if defined IIS_SALES_PATH (
 
 REM --- 4. Resolve & Pull Business Console ---
 echo.
-echo [4/5] Updating Business Console (sri-nathi-business)...
+echo [4/5] Updating Business Console [sri-nathi-business]...
 set "BIZ_DIR="
 if defined IIS_BIZ_PATH call :FIND_GIT "!IIS_BIZ_PATH!" BIZ_DIR
 if not defined BIZ_DIR call :DETECT_IF_URL "%SCRIPT_DIR%" "sri-nathi-business" BIZ_DIR
@@ -108,7 +108,7 @@ if defined BIZ_DIR (
     if defined IIS_BIZ_PATH (
         call :MIRROR_DIR "!BIZ_DIR!" "!IIS_BIZ_PATH!"
     ) else (
-        icacls "!BIZ_DIR!" /grant "IIS_IUSRS":(OI)(CI)F /T >nul 2>&1
+        icacls "!BIZ_DIR!" /grant "IIS_IUSRS:(OI)(CI)F" /T >nul 2>&1
     )
 ) else (
     echo   [NOTICE] Business Console repository not found at standard paths.
@@ -134,7 +134,7 @@ for %%R in ("C:\inetpub\wwwroot" "C:\SriNathi" "C:\sri-nathi" "C:\sri-nathi\spli
                         if !ERRORLEVEL! EQU 0 (
                             call :PULL_REPO "!CUR!" "%%~nxD" "!REM_URL!" "safe"
                         ) else (
-                            echo   [SKIP] %%~nxD ^(!CUR!^) - local-only ^(no reachable GitHub remote^)
+                            echo   [SKIP] %%~nxD [!CUR!] - local-only, no reachable GitHub remote
                         )
                     )
                 )
@@ -162,7 +162,7 @@ iisreset /noforce >nul 2>&1
 if !ERRORLEVEL! EQU 0 (
     echo   [OK] IIS recycled successfully.
 ) else (
-    echo   [NOTICE] iisreset returned non-zero ^(run as Administrator if IIS permissions failed^).
+    echo   [NOTICE] iisreset returned non-zero - run as Administrator if IIS permissions failed.
 )
 
 echo.
@@ -218,14 +218,14 @@ if /I "%R_MODE%"=="hard" (
     git -C "%R_DIR%" pull --ff-only origin main
 )
 if !ERRORLEVEL! NEQ 0 (
-    echo      [WARN] Pull had non-zero exit code on %R_NAME% ^(%R_DIR%^).
-    echo [%DATE% %TIME%] [WARN] %R_NAME% (%R_DIR%) failed to fast-forward.>>"%LOG_FILE%"
+    echo      [WARN] Pull had non-zero exit code on %R_NAME% [%R_DIR%].
+    echo [%DATE% %TIME%] [WARN] %R_NAME% [%R_DIR%] failed to fast-forward.>>"%LOG_FILE%"
     exit /b 1
 )
 set "R_COMMIT="
 for /f "usebackq delims=" %%C in (`git -C "%R_DIR%" log -1 --oneline 2^>nul`) do set "R_COMMIT=%%C"
 echo      [OK] %R_NAME% : !R_COMMIT!
-echo [%DATE% %TIME%] [OK] %R_NAME% (%R_DIR%) -> !R_COMMIT!>>"%LOG_FILE%"
+echo [%DATE% %TIME%] [OK] %R_NAME% [%R_DIR%] -^> !R_COMMIT!>>"%LOG_FILE%"
 exit /b 0
 
 :MIRROR_DIR
@@ -239,11 +239,11 @@ if not exist "%DST%" mkdir "%DST%" >nul 2>&1
 echo   -^> Mirroring %SRC% to %DST%...
 robocopy "%SRC%" "%DST%" /E /XD .git /R:1 /W:1 >nul
 if !ERRORLEVEL! LSS 8 (
-    icacls "%DST%" /grant "IIS_IUSRS":(OI)(CI)F /T >nul 2>&1
+    icacls "%DST%" /grant "IIS_IUSRS:(OI)(CI)F" /T >nul 2>&1
     echo      [OK] Mirrored to %DST%
-    echo [%DATE% %TIME%] [MIRROR OK] %SRC% -> %DST%>>"%LOG_FILE%"
+    echo [%DATE% %TIME%] [MIRROR OK] %SRC% -^> %DST%>>"%LOG_FILE%"
 ) else (
-    echo      [ERROR] robocopy failed copying %SRC% to %DST% ^(code !ERRORLEVEL!^)
-    echo [%DATE% %TIME%] [MIRROR ERR !ERRORLEVEL!] %SRC% -> %DST%>>"%LOG_FILE%"
+    echo      [ERROR] robocopy failed copying %SRC% to %DST% [code !ERRORLEVEL!]
+    echo [%DATE% %TIME%] [MIRROR ERR !ERRORLEVEL!] %SRC% -^> %DST%>>"%LOG_FILE%"
 )
 exit /b 0
