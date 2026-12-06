@@ -1,10 +1,23 @@
 import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=14';
-import { getIcons, showToast, showLoading, hideLoading, formatINR, formatDateTime, showSuccessOverlay } from './utils.js';
+import {
+    getIcons,
+    showToast,
+    showLoading,
+    hideLoading,
+    formatINR,
+    formatDateTime,
+    showSuccessOverlay,
+    openSlideDrawer,
+    closeSlideDrawer,
+    renderEmptyState,
+    escapeHTML
+} from './utils.js';
 import { initAuth } from './auth.js';
 import { initSync, syncBackend } from './sync.js';
 
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=25';
+import { renderReportsTab } from './tabs/reports.js?v=30';
 import { renderPosTab } from './tabs/pos.js?v=25';
 import { renderBranchesTab } from './tabs/branches.js?v=25';
 import { renderBillingRulesTab } from './tabs/billing_rules.js?v=25';
@@ -16,12 +29,40 @@ import { renderActivityTab } from './tabs/activity.js?v=25';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=25';
 import { renderArchiveTab } from './tabs/archive.js?v=25';
 
+// ==========================================
+// GLOBAL SHELL & EXECUTIVE BENTO STATE
+// ==========================================
+const ORG_OPTIONS = [
+    { code: 'ALL', label: 'All Divisions', short: 'All Orgs' },
+    { code: 'ORG_RESTAURANT', label: 'Sri Nathi Restaurant', short: 'Restaurant' },
+    { code: 'ORG_CATERING', label: 'Sri Nathi Catering Services', short: 'Catering' },
+    { code: 'ORG_KUDAGU', label: 'Kudagu Coffee', short: 'Kudagu Coffee' },
+    { code: 'ORG_DHABA', label: 'Sri Nathi Dhaba', short: 'Dhaba' }
+];
+
+const DATE_RANGES = [
+    { id: 'today', label: 'Today' },
+    { id: '7d', label: '7D' },
+    { id: '30d', label: '30D' },
+    { id: '90d', label: '90D' }
+];
+
 window.currentTab = 'overview';
 window.searchQuery = '';
 window.posCategoryFilter = 'All';
 
+window.activeOrgScope = localStorage.getItem('sri_nathi_org_scope') || 'ALL';
+window.activeBranchScope = localStorage.getItem('sri_nathi_branch_scope') || 'ALL';
+window.activeDateRange = localStorage.getItem('sri_nathi_date_range') || 'today';
+window.consoleTheme = localStorage.getItem('sri_nathi_console_theme') === 'dark' ? 'dark' : 'light';
+window.sidebarCollapsed = localStorage.getItem('sri_nathi_sidebar_collapsed') === 'true';
+window.tableDensity = localStorage.getItem('sri_nathi_table_density') === 'compact' ? 'compact' : 'default';
+
+document.documentElement.setAttribute('data-theme', window.consoleTheme);
+
 const tabTitles = {
     overview: 'Executive Administration Overview',
+    reports: 'Executive Reports Studio',
     pos: 'Product Catalog & Pricing Management',
     branches: 'Business Locations & Sales Units',
     billing_rules: 'Tax & Invoicing Policies',
@@ -34,12 +75,48 @@ const tabTitles = {
     archive: 'Data Archive & Recycle Bin'
 };
 
+const getActiveUserSummary = () => {
+    try {
+        if (window.state?.currentUser) return window.state.currentUser;
+        const raw = localStorage.getItem('sri_nathi_session_user');
+        if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+};
+
+const getUserInitials = (user) => {
+    const name = user?.name || user?.empName || user?.empId || 'SN';
+    const parts = String(name).trim().split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return String(name).slice(0, 2).toUpperCase();
+};
+
+const closeTopbarPopovers = () => {
+    document.querySelectorAll('.scope-popover.open, .notif-popover.open, .filter-popover.open, .popover-menu.open').forEach(el => {
+        el.classList.remove('open');
+    });
+};
+
+// ==========================================
+// GLOBAL SCOPE, THEME, SIDEBAR & DENSITY ACTIONS
+// ==========================================
+const refreshActiveTelemetryTab = () => {
+    if (window.currentTab === 'overview' && window.refreshOverviewTelemetry) {
+        window.refreshOverviewTelemetry(true);
+    } else if (window.currentTab === 'reports' && window.refreshReportsStudio) {
+        window.refreshReportsStudio(true);
+    }
+};
+
 export const navigateTab = (tabName) => {
     window.currentTab = tabName;
     window.searchQuery = '';
+    closeTopbarPopovers();
     render();
     if (tabName === 'data_studio' && window.fetchStudioTable) {
         window.fetchStudioTable(window.activeStudioTable || 'invoices');
+    } else {
+        refreshActiveTelemetryTab();
     }
 };
 window.navigateTab = navigateTab;
@@ -50,9 +127,250 @@ export const setSearchQuery = (query) => {
 };
 window.setSearchQuery = setSearchQuery;
 
+window.setOrgScope = (orgCode) => {
+    window.activeOrgScope = orgCode || 'ALL';
+    localStorage.setItem('sri_nathi_org_scope', window.activeOrgScope);
+
+    // Reset branch scope if the currently selected branch belongs to a different org
+    if (window.activeBranchScope !== 'ALL' && window.activeOrgScope !== 'ALL') {
+        const units = getDB().units || [];
+        const unit = units.find(u => u.id === window.activeBranchScope);
+        const unitOrg = unit ? (unit.org_code || unit.orgCode || 'ORG_RESTAURANT') : '';
+        if (unit && unitOrg !== window.activeOrgScope) {
+            window.activeBranchScope = 'ALL';
+            localStorage.setItem('sri_nathi_branch_scope', 'ALL');
+        }
+    }
+    closeTopbarPopovers();
+    render();
+    refreshActiveTelemetryTab();
+};
+
+window.setBranchScope = (unitId) => {
+    window.activeBranchScope = unitId || 'ALL';
+    localStorage.setItem('sri_nathi_branch_scope', window.activeBranchScope);
+    closeTopbarPopovers();
+    render();
+    refreshActiveTelemetryTab();
+};
+
+window.setDateRange = (range) => {
+    if (!DATE_RANGES.some(r => r.id === range)) return;
+    window.activeDateRange = range;
+    localStorage.setItem('sri_nathi_date_range', range);
+    render();
+    refreshActiveTelemetryTab();
+};
+
+window.toggleConsoleTheme = () => {
+    window.consoleTheme = window.consoleTheme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('sri_nathi_console_theme', window.consoleTheme);
+    document.documentElement.setAttribute('data-theme', window.consoleTheme);
+    render();
+};
+
+window.toggleSidebarCollapse = () => {
+    window.sidebarCollapsed = !window.sidebarCollapsed;
+    localStorage.setItem('sri_nathi_sidebar_collapsed', String(window.sidebarCollapsed));
+    const sidebar = document.querySelector('.portal-sidebar');
+    if (sidebar) {
+        sidebar.classList.toggle('collapsed', window.sidebarCollapsed);
+    } else {
+        render();
+    }
+};
+
+window.toggleMobileSidebar = (forceState) => {
+    const sidebar = document.querySelector('.portal-sidebar');
+    const backdrop = document.getElementById('sidebar-mobile-backdrop');
+    if (!sidebar) return;
+    const next = typeof forceState === 'boolean' ? forceState : !sidebar.classList.contains('mobile-open');
+    sidebar.classList.toggle('mobile-open', next);
+    if (backdrop) backdrop.classList.toggle('open', next);
+};
+
+window.toggleTableDensity = () => {
+    window.tableDensity = window.tableDensity === 'compact' ? 'default' : 'compact';
+    localStorage.setItem('sri_nathi_table_density', window.tableDensity);
+    const layout = document.querySelector('.portal-layout');
+    if (layout) {
+        layout.classList.toggle('density-compact', window.tableDensity === 'compact');
+    } else {
+        render();
+    }
+    showToast(`Table density: ${window.tableDensity === 'compact' ? 'Compact' : 'Default'}`, 'info');
+};
+
+window.toggleTopbarPopover = (popoverId, event) => {
+    if (event) event.stopPropagation();
+    const target = document.getElementById(popoverId);
+    if (!target) return;
+    const wasOpen = target.classList.contains('open');
+    closeTopbarPopovers();
+    if (!wasOpen) {
+        target.classList.add('open');
+    }
+};
+
+// Close popovers when clicking outside
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.topbar-popover-anchor') && !e.target.closest('.filter-popover-wrap')) {
+        closeTopbarPopovers();
+    }
+});
+
+// ==========================================
+// REAL TELEMETRY NOTIFICATIONS (NO FAKE ALERTS)
+// ==========================================
+const getRealNotifications = () => {
+    const db = getDB();
+    const items = [];
+    const readTs = parseInt(localStorage.getItem('sri_nathi_notif_read_ts') || '0', 10);
+
+    // 1. Real unsynced records check
+    const unsynced = typeof window.getUnsyncedCount === 'function' ? window.getUnsyncedCount() : 0;
+    if (unsynced > 0) {
+        items.push({
+            id: 'sys-unsynced',
+            severity: 'warn',
+            title: `${unsynced} local change${unsynced === 1 ? '' : 's'} pending cloud synchronization`,
+            meta: 'Sync Engine · Local Cache',
+            timestamp: Date.now(),
+            unread: true,
+            action: "window.syncBackend();"
+        });
+    }
+
+    // 2. Real system status alert (only if degraded/non-operational)
+    const sys = window.systemStatus || {};
+    if (sys.status && sys.status !== 'OPERATIONAL' && sys.status !== 'ok') {
+        items.push({
+            id: 'sys-health',
+            severity: 'danger',
+            title: `System status reported: ${sys.status}`,
+            meta: 'Infrastructure Monitor',
+            timestamp: Date.now(),
+            unread: true,
+            action: "window.navigateTab('infrastructure');"
+        });
+    }
+
+    // 3. Real pending HR / access requests
+    const pendingHr = (db.hr_requests || []).filter(r => String(r.status || '').toUpperCase() === 'PENDING');
+    pendingHr.slice(0, 4).forEach(req => {
+        const ts = new Date(req.created_at || req.timestamp || Date.now()).getTime();
+        items.push({
+            id: `hr-${req.id}`,
+            severity: 'warn',
+            title: `Pending HR request: ${req.request_type || req.type || 'Staff Update'}`,
+            meta: `${req.empId || req.emp_id || 'Staff'} · ${formatDateTime(req.created_at || req.timestamp)}`,
+            timestamp: ts,
+            unread: true,
+            action: "window.navigateTab('access');"
+        });
+    });
+
+    // 4. Real recent audit logs
+    const rawLogs = (window.auditLogs && window.auditLogs.length)
+        ? window.auditLogs
+        : (db.audit_logs || db.auditLogs || []);
+
+    const sortedLogs = [...rawLogs]
+        .sort((a, b) => new Date(b.timestamp || b.created_at || 0) - new Date(a.timestamp || a.created_at || 0))
+        .slice(0, 10);
+
+    sortedLogs.forEach((log, idx) => {
+        const rawTs = log.timestamp || log.created_at;
+        const ts = rawTs ? new Date(rawTs).getTime() : 0;
+        const actionType = log.action || log.event_type || 'AUDIT';
+        const isCritical = /DELETE|REVOKE|VOID|LOCK|FAIL|ERROR/i.test(actionType);
+        items.push({
+            id: `audit-${log.id || idx}`,
+            severity: isCritical ? 'danger' : 'ok',
+            title: log.details || log.description || log.message || actionType,
+            meta: `${log.empId || log.emp_id || log.userId || 'SYSTEM'} · ${formatDateTime(rawTs)}`,
+            timestamp: ts,
+            unread: ts > readTs,
+            logPayload: log
+        });
+    });
+
+    return items;
+};
+
+window.inspectNotificationAudit = (idx) => {
+    const items = getRealNotifications();
+    const item = items[idx];
+    if (!item) return;
+    closeTopbarPopovers();
+
+    if (item.action) {
+        try {
+            // Execute structured navigation/sync action
+            if (item.id === 'sys-unsynced') window.syncBackend();
+            else if (item.id === 'sys-health') window.navigateTab('infrastructure');
+            else if (item.id.startsWith('hr-')) window.navigateTab('access');
+        } catch (e) {}
+        return;
+    }
+
+    if (item.logPayload) {
+        const log = item.logPayload;
+        const body = `
+            <div class="timeline-diff">
+                <div class="timeline-diff-item">
+                    <span class="timeline-diff-dot"></span>
+                    <div class="timeline-diff-meta">
+                        <strong>${escapeHTML(log.action || log.event_type || 'AUDIT EVENT')}</strong>
+                        <span class="tabular-nums">${escapeHTML(formatDateTime(log.timestamp || log.created_at))}</span>
+                    </div>
+                    <div style="font-size: 13px; color: var(--text-primary); line-height: 1.5; margin-bottom: 10px;">
+                        ${escapeHTML(log.details || log.description || log.message || 'No additional description.')}
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; color: var(--text-muted);">
+                        <div>Actor: <strong style="color: var(--text-primary);">${escapeHTML(log.empId || log.emp_id || log.userId || 'SYSTEM')}</strong></div>
+                        <div>Unit: <strong style="color: var(--text-primary);">${escapeHTML(log.unitId || log.unit_id || 'All Units')}</strong></div>
+                    </div>
+                </div>
+            </div>
+        `;
+        const footer = `<button class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button><button class="btn btn-primary" onclick="window.closeSlideDrawer(); window.navigateTab('activity');">Open Full Audit Trail</button>`;
+        openSlideDrawer('Audit Event Inspector', 'Real-time cryptographic ledger telemetry', body, footer);
+    }
+};
+
+window.markNotificationsRead = () => {
+    localStorage.setItem('sri_nathi_notif_read_ts', String(Date.now()));
+    updateShellTelemetry();
+    const notifList = document.getElementById('topbar-notif-list');
+    if (notifList) {
+        notifList.innerHTML = renderNotificationItemsHTML(getRealNotifications());
+    }
+};
+
+const renderNotificationItemsHTML = (items) => {
+    if (!items.length) {
+        return `<div style="padding: 28px 16px; text-align: center; font-size: 12.5px; color: var(--text-muted);">No telemetry events or pending alerts recorded.</div>`;
+    }
+    return items.map((item, idx) => `
+        <div class="notif-item" onclick="window.inspectNotificationAudit(${idx})">
+            <span class="notif-item-dot ${item.unread ? item.severity : 'read'}"></span>
+            <div style="min-width: 0; flex: 1;">
+                <div class="notif-item-title">${escapeHTML(item.title)}</div>
+                <div class="notif-item-meta">${escapeHTML(item.meta)}</div>
+            </div>
+        </div>
+    `).join('');
+};
+
+// ==========================================
+// TAB CONTENT RENDERING
+// ==========================================
 const renderTabContent = () => {
     switch (window.currentTab) {
         case 'overview': return renderOverviewTab();
+        case 'reports':
+            return renderReportsTab();
         case 'pos': return renderPosTab();
         case 'branches': return renderBranchesTab();
         case 'billing_rules': return renderBillingRulesTab();
@@ -67,6 +385,9 @@ const renderTabContent = () => {
     }
 };
 
+// ==========================================
+// MODALS (PRESERVED HOOKS)
+// ==========================================
 export const closeModal = () => {
     const modalEl = document.getElementById('business-modal');
     if (modalEl) modalEl.classList.remove('open');
@@ -105,11 +426,11 @@ export const openModal = (type, mode = 'add', data = null) => {
                     <option value="ORG_KUDAGU" ${orgVal === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee (Coffee, Tea, Beverages, Sweets & Savouries)</option>
                     <option value="ORG_DHABA" ${orgVal === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba (Highway Dhaba Specialities)</option>
                 </select>
-                <div style="font-size: 11px; margin-top: 4px; color: #64748b;">Determines whether item bills under Restaurant, Catering, Kudagu Coffee, or Dhaba.</div>
+                <div style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Determines whether item bills under Restaurant, Catering, Kudagu Coffee, or Dhaba.</div>
             </div>
             <div class="form-group" style="margin-bottom: 14px;">
                 <label class="form-label">Product Name *</label>
-                <input type="text" id="modal-menu-name" class="form-input" value="${item.name || ''}" placeholder="e.g. Masala Dosa">
+                <input type="text" id="modal-menu-name" class="form-input" value="${escapeHTML(item.name || '')}" placeholder="e.g. Masala Dosa">
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                 <div class="form-group">
@@ -124,28 +445,28 @@ export const openModal = (type, mode = 'add', data = null) => {
                 </div>
                 <div class="form-group">
                     <label class="form-label">Unit Price (₹) *</label>
-                    <input type="number" id="modal-menu-price" class="form-input" value="${item.price || ''}" placeholder="0.00" step="1">
+                    <input type="number" id="modal-menu-price" class="form-input" value="${escapeHTML(item.price || '')}" placeholder="0.00" step="1">
                 </div>
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                 <div class="form-group">
                     <label class="form-label">GST Tax Rate (%)</label>
-                    <input type="number" id="modal-menu-gst" class="form-input" value="${item.gstRate || item.gst_rate || 5}" step="0.5">
+                    <input type="number" id="modal-menu-gst" class="form-input" value="${escapeHTML(item.gstRate || item.gst_rate || 5)}" step="0.5">
                 </div>
                 <div class="form-group">
                     <label class="form-label">Item Code (Numerical Only) *</label>
-                    <input type="text" id="modal-menu-code" class="form-input" value="${item.itemCode || item.item_number || item.id || ''}" placeholder="e.g. 1001" oninput="window.validateItemCode(this.value, '${item.id || ''}')">
-                    <div id="modal-menu-code-msg" style="font-size: 11px; margin-top: 4px; color: #64748b;">Code must be strictly numbers.</div>
+                    <input type="text" id="modal-menu-code" class="form-input code-mono" value="${escapeHTML(item.itemCode || item.item_number || item.id || '')}" placeholder="e.g. 1001" oninput="window.validateItemCode(this.value, '${escapeHTML(item.id || '')}')">
+                    <div id="modal-menu-code-msg" style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Code must be strictly numbers.</div>
                 </div>
             </div>
         `;
-        saveFunc = `window.saveMenuItemModal('${mode}', '${item.id || ''}')`;
+        saveFunc = `window.saveMenuItemModal('${mode}', '${escapeHTML(item.id || '')}')`;
     }
 
     modalEl.innerHTML = `
         <div class="modal-card" onclick="event.stopPropagation()">
             <div class="modal-header">
-                <h3>${title}</h3>
+                <h3>${escapeHTML(title)}</h3>
                 <button class="close-btn" onclick="window.closeModal()" title="Close dialog">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
@@ -180,7 +501,7 @@ window.validateItemCode = async (code, excludeId) => {
     }
     
     msgEl.innerText = 'Checking availability...';
-    msgEl.style.color = '#64748b';
+    msgEl.style.color = 'var(--text-muted)';
     
     try {
         const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
@@ -260,127 +581,288 @@ window.saveMenuItemModal = async (mode, existingId) => {
     }
 };
 
+// ==========================================
+// LIVE SHELL TELEMETRY UPDATER
+// ==========================================
+const updateShellTelemetry = () => {
+    const unsynced = typeof window.getUnsyncedCount === 'function' ? window.getUnsyncedCount() : 0;
+    const syncDot = document.getElementById('sidebar-sync-dot');
+    const syncTitle = document.getElementById('sidebar-sync-status-text');
+    const syncTime = document.getElementById('sidebar-sync-time-text');
+    const syncCount = document.getElementById('sidebar-sync-unsynced-text');
+
+    if (syncDot) syncDot.classList.toggle('pending', unsynced > 0);
+    if (syncTitle) syncTitle.textContent = unsynced > 0 ? 'Sync Pending' : 'Cloud Synchronized';
+    if (syncTime) {
+        syncTime.textContent = window.lastSyncTimestamp
+            ? `Last sync: ${formatDateTime(window.lastSyncTimestamp)}`
+            : 'Initial sync in progress';
+    }
+    if (syncCount) {
+        syncCount.textContent = unsynced > 0
+            ? `${unsynced} unsynced record${unsynced === 1 ? '' : 's'}`
+            : '0 pending local changes';
+    }
+
+    const notifications = getRealNotifications();
+    const unreadCount = notifications.filter(n => n.unread).length;
+    const badgeEl = document.getElementById('topbar-notif-badge');
+    if (badgeEl) {
+        badgeEl.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+        badgeEl.style.display = unreadCount > 0 ? 'inline-flex' : 'none';
+    }
+    const notifList = document.getElementById('topbar-notif-list');
+    if (notifList) {
+        notifList.innerHTML = renderNotificationItemsHTML(notifications);
+    }
+};
+
 export const renderTabContentDOM = () => {
     const mainEl = document.getElementById('main-content-view');
     if (mainEl) {
         mainEl.innerHTML = renderTabContent();
     }
+    updateShellTelemetry();
 };
 window.renderTabContentDOM = renderTabContentDOM;
 
+// ==========================================
+// SHELL RENDER (TOPBAR + COLLAPSIBLE SIDEBAR + MAIN)
+// ==========================================
 export const render = () => {
     const root = document.getElementById('app');
     const icons = getIcons();
-    const activeTitle = tabTitles[window.currentTab] || 'Executive Administration Overview';
+    const db = getDB();
+    const units = db.units || [];
+    const activeUser = getActiveUserSummary();
+    const userInitials = getUserInitials(activeUser);
+    const userLabel = activeUser?.name || activeUser?.empName || activeUser?.empId || 'Executive Admin';
+
+    const activeOrgObj = ORG_OPTIONS.find(o => o.code === window.activeOrgScope) || ORG_OPTIONS[0];
+    const filteredUnits = window.activeOrgScope === 'ALL'
+        ? units
+        : units.filter(u => (u.org_code || u.orgCode || 'ORG_RESTAURANT') === window.activeOrgScope);
+    const activeUnitObj = window.activeBranchScope === 'ALL'
+        ? null
+        : units.find(u => u.id === window.activeBranchScope);
+    const scopeSummaryLabel = `${activeOrgObj.short} · ${activeUnitObj ? activeUnitObj.name : 'All Locations'}`;
+
+    const unsyncedCount = typeof window.getUnsyncedCount === 'function' ? window.getUnsyncedCount() : 0;
+    const notifications = getRealNotifications();
+    const unreadCount = notifications.filter(n => n.unread).length;
+    const sys = window.systemStatus || {};
+    const isOperational = !sys.status || sys.status === 'OPERATIONAL' || sys.status === 'ok';
+    const isDark = window.consoleTheme === 'dark';
+
+    const navGroups = [
+        {
+            title: null,
+            items: [
+                { id: 'overview', label: 'Overview', icon: icons.overview },
+                { id: 'reports', label: 'Reports Studio', icon: icons.reports }
+            ]
+        },
+        {
+            title: 'Core Master Data',
+            items: [
+                { id: 'pos', label: 'Catalog & Pricing', icon: icons.pos },
+                { id: 'branches', label: 'Business Locations', icon: icons.branch },
+                { id: 'billing_rules', label: 'Tax & Billing Policies', icon: icons.billing }
+            ]
+        },
+        {
+            title: 'Governance & Data',
+            items: [
+                { id: 'data_studio', label: 'Master Data Explorer', icon: icons.dataStudio },
+                { id: 'access', label: 'User Roles & Permissions', icon: icons.access },
+                { id: 'integrations', label: 'Connected Services', icon: icons.integrations }
+            ]
+        },
+        {
+            title: 'Administration',
+            items: [
+                { id: 'branding', label: 'Brand & Profile', icon: icons.branding },
+                { id: 'activity', label: 'Audit Trail', icon: icons.activity },
+                { id: 'infrastructure', label: 'System Reliability', icon: icons.infrastructure },
+                { id: 'archive', label: 'Data Archive', icon: icons.archive }
+            ]
+        }
+    ];
 
     root.innerHTML = `
-        <div class="portal-layout">
-            <!-- Top Enterprise App Bar (Google & Bitwarden style) -->
+        <div class="portal-layout ${window.tableDensity === 'compact' ? 'density-compact' : ''}">
+            <!-- Top Executive Bento App Bar -->
             <header class="portal-topbar">
                 <div class="topbar-left">
+                    <button type="button" class="mobile-menu-btn" onclick="window.toggleMobileSidebar()" title="Toggle navigation">
+                        ${icons.sidebar}
+                    </button>
+
                     <div class="brand-badge-lockup" onclick="window.navigateTab('overview')">
                         <div class="brand-icon-square">SN</div>
-                        <div class="brand-title-text">Sri Nathi Enterprise Portal</div>
-                        <span class="brand-tag-pill">PORTAL</span>
+                        <div class="brand-title-text">Sri Nathi Enterprise</div>
+                        <span class="brand-tag-pill">CONSOLE</span>
                     </div>
 
-                    <div class="location-dropdown-pill" onclick="window.navigateTab('branches')">
-                        <span>All Business Locations</span>
-                        <span style="font-size: 10px; color: var(--text-muted);">▾</span>
+                    <!-- Global Org / Branch Scope Dropdown -->
+                    <div class="topbar-popover-anchor">
+                        <button type="button" class="scope-dropdown-pill" onclick="window.toggleTopbarPopover('topbar-scope-popover', event)" title="Switch Organization & Branch Scope">
+                            <span class="scope-dot"></span>
+                            <span>${escapeHTML(scopeSummaryLabel)}</span>
+                            ${icons.chevronDown}
+                        </button>
+
+                        <div id="topbar-scope-popover" class="scope-popover" onclick="event.stopPropagation()">
+                            <div class="scope-section-label">Organization Division</div>
+                            ${ORG_OPTIONS.map(org => `
+                                <button type="button" class="scope-option-btn ${window.activeOrgScope === org.code ? 'active' : ''}" onclick="window.setOrgScope('${org.code}')">
+                                    <span>${escapeHTML(org.label)}</span>
+                                    ${window.activeOrgScope === org.code ? icons.check : ''}
+                                </button>
+                            `).join('')}
+
+                            <div class="popover-divider"></div>
+                            <div class="scope-section-label">Business Location (${filteredUnits.length})</div>
+                            <div style="max-height: 170px; overflow-y: auto;">
+                                <button type="button" class="scope-option-btn ${window.activeBranchScope === 'ALL' ? 'active' : ''}" onclick="window.setBranchScope('ALL')">
+                                    <span>All Business Locations</span>
+                                    ${window.activeBranchScope === 'ALL' ? icons.check : ''}
+                                </button>
+                                ${filteredUnits.map(u => `
+                                    <button type="button" class="scope-option-btn ${window.activeBranchScope === u.id ? 'active' : ''}" onclick="window.setBranchScope('${escapeHTML(u.id)}')">
+                                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(u.name || u.id)}</span>
+                                        ${window.activeBranchScope === u.id ? icons.check : ''}
+                                    </button>
+                                `).join('')}
+                            </div>
+
+                            <div class="popover-divider"></div>
+                            <button type="button" class="scope-option-btn" style="color: var(--accent); font-weight: 600;" onclick="window.navigateTab('branches')">
+                                <span>Manage Locations & Hierarchy</span>
+                                ${icons.externalLink}
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Global Timeframe Pill -->
+                    <div class="timeframe-group" role="group" aria-label="Global Timeframe">
+                        ${DATE_RANGES.map(r => `
+                            <button type="button" class="timeframe-pill ${window.activeDateRange === r.id ? 'active' : ''}" onclick="window.setDateRange('${r.id}')">
+                                ${r.label}
+                            </button>
+                        `).join('')}
                     </div>
                 </div>
 
                 <div class="topbar-right">
-                    <button class="search-bar-trigger" onclick="window.openCommandPalette()">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <span style="flex: 1; text-align: left;">Search workspace...</span>
-                        <kbd style="background: white; border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 10px; font-family: monospace; font-weight: 600;">⌘K</kbd>
+                    <button type="button" class="search-bar-trigger" onclick="window.openCommandPalette()" title="Open Command Palette (Cmd+K)">
+                        ${icons.search}
+                        <span style="flex: 1; text-align: left;">Search console...</span>
+                        <kbd class="search-bar-kbd">⌘K</kbd>
                     </button>
 
-                    <div class="system-pulse-pill">
+                    <div class="system-pulse-pill" title="Backend telemetry status">
                         <span class="pulse-indicator"></span>
-                        <span>Operational</span>
+                        <span>${isOperational ? 'Operational' : escapeHTML(sys.status)}</span>
                     </div>
 
-                    <div class="user-avatar-pill" title="Executive Administrator">
-                        SN
+                    <!-- Notification Center Bell -->
+                    <div class="topbar-popover-anchor">
+                        <button type="button" class="topbar-icon-btn" onclick="window.toggleTopbarPopover('topbar-notif-popover', event)" title="Telemetry & Audit Notifications" aria-label="Notifications">
+                            ${icons.bell}
+                            <span id="topbar-notif-badge" class="notif-badge" style="display: ${unreadCount > 0 ? 'inline-flex' : 'none'};">
+                                ${unreadCount > 99 ? '99+' : unreadCount}
+                            </span>
+                        </button>
+
+                        <div id="topbar-notif-popover" class="notif-popover" onclick="event.stopPropagation()">
+                            <div class="notif-popover-header">
+                                <h4>Telemetry & Alerts</h4>
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.markNotificationsRead()">Mark Read</button>
+                            </div>
+                            <div id="topbar-notif-list" class="notif-popover-list">
+                                ${renderNotificationItemsHTML(notifications)}
+                            </div>
+                            <div class="notif-popover-footer">
+                                <span style="font-size: 11px; color: var(--text-muted);">Live Audit & Sync Feed</span>
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.navigateTab('activity')">View Audit Trail</button>
+                            </div>
+                        </div>
                     </div>
 
-                    <button class="topbar-btn" title="Lock Console Screen" onclick="window.sessionGuard && window.sessionGuard.lockScreen()" style="background: none; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-secondary);">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                        <span>Lock</span>
+                    <!-- Dark / Light Theme Toggle -->
+                    <button type="button" class="topbar-icon-btn" onclick="window.toggleConsoleTheme()" title="${isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}" aria-label="Toggle theme">
+                        ${isDark ? icons.sun : icons.moon}
                     </button>
 
-                    <button class="topbar-btn" title="Sign Out" onclick="window.handleConsoleSignOut()" style="background: none; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #ef4444;">
+                    <div class="user-avatar-pill" title="${escapeHTML(userLabel)}">
+                        ${escapeHTML(userInitials)}
+                    </div>
+
+                    <button type="button" class="topbar-btn" title="Lock Console Screen" onclick="window.sessionGuard && window.sessionGuard.lockScreen()">
+                        ${icons.lock}
+                        <span class="topbar-btn-label">Lock</span>
+                    </button>
+
+                    <button type="button" class="topbar-btn topbar-btn-danger" title="Sign Out" onclick="window.handleConsoleSignOut()">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
                     </button>
                 </div>
             </header>
 
-            <!-- Main Portal Body: Left Sidebar + Content Area -->
+            <!-- Main Portal Body -->
             <div class="portal-body">
-                <!-- Enterprise Left Sidebar (Bitwarden & Meta style) -->
-                <aside class="portal-sidebar">
-                    <div class="sidebar-nav-list">
-                        <div class="sidebar-item ${window.currentTab === 'overview' ? 'active' : ''}" onclick="window.navigateTab('overview')">
-                            <div class="sidebar-item-icon">${icons.overview}</div>
-                            <span>Overview</span>
+                <div id="sidebar-mobile-backdrop" class="sidebar-mobile-backdrop" onclick="window.toggleMobileSidebar(false)"></div>
+
+                <!-- Collapsible Left Sidebar -->
+                <aside class="portal-sidebar ${window.sidebarCollapsed ? 'collapsed' : ''}">
+                    <div>
+                        <div class="sidebar-top-controls">
+                            <span class="sidebar-workspace-label">Navigation</span>
+                            <button type="button" class="sidebar-collapse-btn" onclick="window.toggleSidebarCollapse()" title="Collapse / Expand Sidebar">
+                                ${icons.sidebar}
+                            </button>
                         </div>
 
-                        <div class="sidebar-group-title">Core Master Data</div>
-
-                        <div class="sidebar-item ${window.currentTab === 'pos' ? 'active' : ''}" onclick="window.navigateTab('pos')">
-                            <div class="sidebar-item-icon">${icons.pos}</div>
-                            <span>Catalog & Pricing</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'branches' ? 'active' : ''}" onclick="window.navigateTab('branches')">
-                            <div class="sidebar-item-icon">${icons.branch}</div>
-                            <span>Business Locations</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'billing_rules' ? 'active' : ''}" onclick="window.navigateTab('billing_rules')">
-                            <div class="sidebar-item-icon">${icons.billing}</div>
-                            <span>Tax & Billing Policies</span>
-                        </div>
-
-                        <div class="sidebar-group-title">Governance & Data</div>
-
-                        <div class="sidebar-item ${window.currentTab === 'data_studio' ? 'active' : ''}" onclick="window.navigateTab('data_studio')">
-                            <div class="sidebar-item-icon">${icons.dataStudio}</div>
-                            <span>Master Data Explorer</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'access' ? 'active' : ''}" onclick="window.navigateTab('access')">
-                            <div class="sidebar-item-icon">${icons.access}</div>
-                            <span>User Roles & Permissions</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'integrations' ? 'active' : ''}" onclick="window.navigateTab('integrations')">
-                            <div class="sidebar-item-icon">${icons.integrations}</div>
-                            <span>Connected Services</span>
-                        </div>
-
-                        <div class="sidebar-group-title">Administration</div>
-
-                        <div class="sidebar-item ${window.currentTab === 'branding' ? 'active' : ''}" onclick="window.navigateTab('branding')">
-                            <div class="sidebar-item-icon">${icons.branding}</div>
-                            <span>Brand & Profile</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'activity' ? 'active' : ''}" onclick="window.navigateTab('activity')">
-                            <div class="sidebar-item-icon">${icons.activity}</div>
-                            <span>Audit Trail</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'infrastructure' ? 'active' : ''}" onclick="window.navigateTab('infrastructure')">
-                            <div class="sidebar-item-icon">${icons.infrastructure}</div>
-                            <span>System Reliability</span>
-                        </div>
-                        <div class="sidebar-item ${window.currentTab === 'archive' ? 'active' : ''}" onclick="window.navigateTab('archive')">
-                            <div class="sidebar-item-icon">${icons.archive || '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>'}</div>
-                            <span>Data Archive</span>
+                        <div class="sidebar-nav-list">
+                            ${navGroups.map(group => `
+                                ${group.title ? `<div class="sidebar-group-title">${escapeHTML(group.title)}</div>` : ''}
+                                ${group.items.map(item => `
+                                    <div class="sidebar-item ${window.currentTab === item.id ? 'active' : ''}"
+                                         title="${escapeHTML(item.label)}"
+                                         onclick="window.navigateTab('${item.id}')">
+                                        <div class="sidebar-item-icon">${item.icon}</div>
+                                        <span>${escapeHTML(item.label)}</span>
+                                    </div>
+                                `).join('')}
+                            `).join('')}
                         </div>
                     </div>
 
+                    <!-- Pinned Bottom Live Sync & Session Widget -->
                     <div class="sidebar-footer-area">
-                        <button class="sidebar-sync-btn" onclick="window.syncBackend()">
-                            ${icons.refresh} Synchronize Data
-                        </button>
+                        <div class="sync-session-widget">
+                            <div class="sync-widget-header">
+                                <div class="sync-widget-status">
+                                    <span id="sidebar-sync-dot" class="sync-status-dot ${unsyncedCount > 0 ? 'pending' : ''}"></span>
+                                    <span id="sidebar-sync-status-text" class="sync-widget-details">${unsyncedCount > 0 ? 'Sync Pending' : 'Cloud Synchronized'}</span>
+                                </div>
+                            </div>
+                            <div class="sync-widget-details">
+                                <div class="sync-widget-meta">
+                                    <span id="sidebar-sync-time-text">${window.lastSyncTimestamp ? `Last sync: ${escapeHTML(formatDateTime(window.lastSyncTimestamp))}` : 'Initial sync in progress'}</span>
+                                    <span id="sidebar-sync-unsynced-text">${unsyncedCount > 0 ? `${unsyncedCount} unsynced record${unsyncedCount === 1 ? '' : 's'}` : '0 pending local changes'}</span>
+                                </div>
+                                <div class="sync-widget-user">
+                                    ${icons.shield}
+                                    <span>${escapeHTML(userLabel)}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="sidebar-sync-btn" onclick="window.syncBackend()" title="Synchronize Data">
+                                ${icons.refresh}
+                                <span class="sidebar-sync-text">Synchronize Data</span>
+                            </button>
+                        </div>
                     </div>
                 </aside>
 
@@ -394,9 +876,10 @@ export const render = () => {
         </div>
     `;
 };
+window.render = render;
 
 // ==========================================
-// SPOTLIGHT SEARCH (RAYCAST / LINEAR STYLE)
+// SPOTLIGHT SEARCH / COMMAND PALETTE (⌘K)
 // ==========================================
 window.openCommandPalette = () => {
     let cp = document.getElementById('command-palette-modal');
@@ -410,40 +893,66 @@ window.openCommandPalette = () => {
         document.body.appendChild(cp);
     }
 
+    const units = getDB().units || [];
+    const nextThemeLabel = window.consoleTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    const nextDensityLabel = window.tableDensity === 'compact' ? 'Switch to Default Table Density' : 'Switch to Compact Table Density';
+
     const commands = [
-        { label: 'Bulk Price Adjustment Calculator', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(window.openBulkPriceModal, 150);" },
+        // All 12 Navigation Tabs
+        { label: 'Overview — Executive Administration', category: 'Navigate', action: "window.closeModal(); window.navigateTab('overview');" },
+        { label: 'Reports Studio — Analytics & Exports', category: 'Navigate', action: "window.closeModal(); window.navigateTab('reports');" },
+        { label: 'Catalog & Pricing Management', category: 'Navigate', action: "window.closeModal(); window.navigateTab('pos');" },
+        { label: 'Business Locations & Branches', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branches');" },
+        { label: 'Tax & Billing Policies', category: 'Navigate', action: "window.closeModal(); window.navigateTab('billing_rules');" },
+        { label: 'Master Data Explorer', category: 'Navigate', action: "window.closeModal(); window.navigateTab('data_studio');" },
+        { label: 'User Roles & Access Permissions', category: 'Navigate', action: "window.closeModal(); window.navigateTab('access');" },
+        { label: 'Connected Services & Gateways', category: 'Navigate', action: "window.closeModal(); window.navigateTab('integrations');" },
+        { label: 'Corporate Brand & Legal Profile', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branding');" },
+        { label: 'System Audit & Activity Trail', category: 'Navigate', action: "window.closeModal(); window.navigateTab('activity');" },
+        { label: 'System Reliability & Diagnostics', category: 'Navigate', action: "window.closeModal(); window.navigateTab('infrastructure');" },
+        { label: 'Data Archive & Recycle Bin', category: 'Navigate', action: "window.closeModal(); window.navigateTab('archive');" },
+
+        // Quick Workspace Actions
+        { label: 'Bulk Price Adjustment Calculator', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openBulkPriceModal && window.openBulkPriceModal(), 150);" },
         { label: 'Add New Product Item', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openModal('menu', 'add'), 150);" },
-        { label: 'Add Business Location / Branch', category: 'Sales', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal('add'), 150);" },
-        { label: 'Explore Invoices Master Ledger', category: 'Ledger', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable('invoices'), 150);" },
-        { label: 'Explore Staff & Personnel Ledger', category: 'Personnel', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable('employees'), 150);" },
-        { label: 'Configure Tax & Invoice Formulas', category: 'Billing', action: "window.closeModal(); window.navigateTab('billing_rules');" },
-        { label: 'Test Payment Terminal Gateway', category: 'Services', action: "window.closeModal(); window.navigateTab('integrations'); setTimeout(() => window.testIntegrationPing('pine-labs'), 150);" },
-        { label: 'Generate Verified Archive Snapshot', category: 'Reliability', action: "window.closeModal(); window.navigateTab('infrastructure'); setTimeout(window.triggerLiveBackup, 150);" },
-        { label: 'View System Audit Trail', category: 'Audit', action: "window.closeModal(); window.navigateTab('activity');" }
+        { label: 'Add Business Location / Branch', category: 'Locations', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal && window.openBranchModal('add'), 150);" },
+        { label: 'Explore Invoices Master Ledger', category: 'Ledger', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('invoices'), 150);" },
+        { label: 'Explore Staff & Personnel Ledger', category: 'Personnel', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('employees'), 150);" },
+        { label: 'Test Payment Terminal Gateway', category: 'Services', action: "window.closeModal(); window.navigateTab('integrations'); setTimeout(() => window.testIntegrationPing && window.testIntegrationPing('pine-labs'), 150);" },
+        { label: 'Generate Verified Archive Snapshot', category: 'Reliability', action: "window.closeModal(); window.navigateTab('infrastructure'); setTimeout(() => window.triggerLiveBackup && window.triggerLiveBackup(), 150);" },
+
+        // Preferences
+        { label: nextThemeLabel, category: 'Theme', action: "window.closeModal(); window.toggleConsoleTheme();" },
+        { label: nextDensityLabel, category: 'Display', action: "window.closeModal(); window.toggleTableDensity();" },
+        { label: 'Synchronize Cloud & Local Cache Now', category: 'Sync', action: "window.closeModal(); window.syncBackend();" },
+
+        // Branch Scope Jumps
+        { label: 'Scope: All Business Locations', category: 'Branch', action: "window.closeModal(); window.setBranchScope('ALL');" },
+        ...units.map(u => ({
+            label: `Scope Branch: ${u.name || u.id}`,
+            category: 'Branch',
+            action: `window.closeModal(); window.setBranchScope('${escapeHTML(u.id)}');`
+        }))
     ];
 
     cp.innerHTML = `
-        <div class="modal-card" style="max-width: 580px; margin-top: -100px;" onclick="event.stopPropagation()">
+        <div class="modal-card" style="max-width: 600px; margin-top: -80px;" onclick="event.stopPropagation()">
             <div class="cp-header">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                <input type="text" id="cp-search-input" class="form-input" style="border: none; padding: 4px 0; font-size: 15px; box-shadow: none; flex: 1;" placeholder="Search workspace actions, tables, or configurations..." oninput="window.filterCommandPalette(this.value)">
-                
-                <!-- Circular Crossmark Close Button -->
-                <button class="cp-close-btn" onclick="window.closeModal()" title="Close search (or click blank space)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" id="cp-search-input" class="cp-input" placeholder="Search 12 tabs, actions, branches, or theme..." oninput="window.filterCommandPalette(this.value)">
+                <button class="cp-close-btn" onclick="window.closeModal()" title="Close search (ESC)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
             
-            <div id="cp-results-list" style="max-height: 340px; overflow-y: auto; padding: 10px;">
+            <div id="cp-results-list" class="cp-results-list">
                 ${commands.map(cmd => `
-                    <div style="padding: 10px 14px; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: #0f172a; cursor: pointer; transition: all 0.12s var(--ease-spring); display: flex; align-items: center; justify-content: space-between;" 
-                         onmouseover="this.style.background='#f1f5f9'; this.style.transform='translateX(3px)';" onmouseout="this.style.background='transparent'; this.style.transform='none';"
-                         onclick="${cmd.action}">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: #475569; font-size: 11px; font-weight: 700; text-transform: uppercase; background: #f1f5f9; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.5px;">${cmd.category}</span>
-                            <span>${cmd.label}</span>
+                    <div class="cp-result-item" onclick="${cmd.action}">
+                        <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                            <span class="cp-item-badge">${escapeHTML(cmd.category)}</span>
+                            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(cmd.label)}</span>
                         </div>
-                        <span style="font-size: 12px; color: var(--accent); font-weight: 600;">Jump →</span>
+                        <span class="cp-item-jump">Jump →</span>
                     </div>
                 `).join('')}
             </div>
@@ -460,8 +969,8 @@ window.openCommandPalette = () => {
 window.filterCommandPalette = (q) => {
     const list = document.getElementById('cp-results-list');
     if (!list) return;
-    const query = q.toLowerCase();
-    const items = list.querySelectorAll('div[onclick]');
+    const query = (q || '').toLowerCase();
+    const items = list.querySelectorAll('.cp-result-item');
     items.forEach(it => {
         const text = it.innerText.toLowerCase();
         it.style.display = text.includes(query) ? 'flex' : 'none';
@@ -470,11 +979,14 @@ window.filterCommandPalette = (q) => {
 
 // Keyboard listener for Cmd+K / Ctrl+K / ESC
 document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         window.openCommandPalette();
     } else if (e.key === 'Escape') {
         window.closeModal();
+        closeSlideDrawer();
+        closeTopbarPopovers();
+        window.toggleMobileSidebar(false);
     }
 });
 

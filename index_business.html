@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <script>
+        (function() {
+            try {
+                var savedTheme = localStorage.getItem('sri_nathi_console_theme');
+                document.documentElement.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+    </script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="/shared/secure_storage.js"></script>
     <script type="module" src="/shared/session_guard.js?v=45"></script>
@@ -11,7 +21,7 @@
     <meta name="description" content="Business Settings and Global Configurations for Sri Nathi.">
     <meta name="robots" content="noindex, nofollow">
     
-    <link rel="stylesheet" href="./styles_business.css?v=20">
+    <link rel="stylesheet" href="./styles_business.css?v=30">
     
     <script>
         window.addEventListener('error', function(e) {
@@ -37,8 +47,9 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        :root { --bg-main: #000000; }
-        body { margin: 0; background-color: #000000; font-family: 'Inter', sans-serif; }
+        :root { --bg-main: #f6f7f9; }
+        html[data-theme="dark"] { --bg-main: #0b1120; }
+        body { margin: 0; background-color: var(--bg-main); font-family: 'Inter', sans-serif; }
         #login-container { display: none; }
     </style>
     <link rel="manifest" href="/manifest.json">
@@ -78,7 +89,7 @@
                         </div>
                         <button class="primary-btn" id="login-btn" onclick="window.attemptLogin()">LOGIN</button>
                         <div style="text-align: center; margin-top: -10px;">
-                            <a href="javascript:void(0)" onclick="window.showForgotPassword()" style="color: #4b5563; font-size: 13px; font-weight: 500; text-decoration: none;">Forgot Password?</a>
+                            <a href="javascript:void(0)" onclick="window.showForgotPassword()" style="color: #94a3b8; font-size: 13px; font-weight: 500; text-decoration: none;">Forgot Password?</a>
                         </div>
                         <div id="login-error" class="error-msg"></div>
                     </div>
@@ -109,7 +120,7 @@
                         <button class="primary-btn" id="forgot-btn" onclick="window.requestPasswordResetOTP()">SEND CODE</button>
                         <div id="forgot-error" class="error-msg"></div>
                         <div style="text-align: center; margin-top: -10px;">
-                            <a href="javascript:void(0)" onclick="window.cancelForgotPassword()" style="color: #4b5563; font-size: 13px; font-weight: 500; text-decoration: none;">Back to Login</a>
+                            <a href="javascript:void(0)" onclick="window.cancelForgotPassword()" style="color: #94a3b8; font-size: 13px; font-weight: 500; text-decoration: none;">Back to Login</a>
                         </div>
                     </div>
                 </div>
@@ -145,8 +156,8 @@
                         <button class="primary-btn" id="reset-btn" onclick="window.submitNewPassword()">RESET PASSWORD</button>
                         <div id="reset-error" class="error-msg"></div>
                         <div style="text-align: center; margin-top: -10px;">
-                            <a href="javascript:void(0)" onclick="window.requestPasswordResetOTP(event)" style="color: #4b5563; font-size: 13px; font-weight: 500; text-decoration: none; margin-right: 15px;">Resend OTP</a>
-                            <a href="javascript:void(0)" onclick="window.cancelForgotPassword()" style="color: #4b5563; font-size: 13px; font-weight: 500; text-decoration: none;">Cancel</a>
+                            <a href="javascript:void(0)" onclick="window.requestPasswordResetOTP(event)" style="color: #94a3b8; font-size: 13px; font-weight: 500; text-decoration: none; margin-right: 15px;">Resend OTP</a>
+                            <a href="javascript:void(0)" onclick="window.cancelForgotPassword()" style="color: #94a3b8; font-size: 13px; font-weight: 500; text-decoration: none;">Cancel</a>
                         </div>
                     </div>
                 </div>
@@ -175,9 +186,9 @@
                         <button class="primary-btn" id="otp-btn" onclick="window.verifyOTP()">VERIFY IDENTITY</button>
                         <div id="otp-error" class="error-msg"></div>
                         <div style="text-align: center; margin-top: -10px; margin-bottom: 15px;">
-                            <a href="javascript:void(0)" onclick="window.resendLoginOTP(event)" style="color: #4b5563; font-size: 13px; font-weight: 500; text-decoration: none;">Resend OTP</a>
+                            <a href="javascript:void(0)" onclick="window.resendLoginOTP(event)" style="color: #94a3b8; font-size: 13px; font-weight: 500; text-decoration: none;">Resend OTP</a>
                         </div>
-                        <button class="primary-btn" style="background: transparent; border: 1px solid #d1d5db; color: #4b5563; margin-top: -10px; box-shadow: none;" onclick="window.cancelLogin()">Cancel</button>
+                        <button class="primary-btn" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #cbd5e1; margin-top: -10px; box-shadow: none;" onclick="window.cancelLogin()">Cancel</button>
                     </div>
                 </div>
             </div>
@@ -204,8 +215,9 @@
         </div>
     </div>
 
+    <script src="./chart_local.js"></script>
     <script type="module" src="/shared/crypto_utils.js"></script>
-    <script type="module" src="app_business.js?v=25"></script>
+    <script type="module" src="app_business.js?v=30"></script>
 
     <script>
         console.log("Business portal initialized (ServiceWorker bypassed).");

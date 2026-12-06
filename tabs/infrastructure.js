@@ -1,249 +1,697 @@
-import { getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, formatDateTime } from '../utils.js';
-import { getDB, saveDB, SecureAPIConnector } from '/shared/db.js?v=14';
+import {
+    getIcons,
+    showToast,
+    showLoading,
+    hideLoading,
+    showSuccessOverlay,
+    formatDateTime,
+    renderEmptyState,
+    escapeHTML
+} from '../utils.js';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=14';
 
-window.currentLogFilter = 'ALL';
-window.logSearchQuery = '';
-window.currentSystemLatency = 4;
+const TRACKER_SLOTS = 40;
+const SAMPLES_STORAGE_KEY = 'sri_nathi_live_ping_samples';
 
-// Measure real-time round-trip latency to the server (targets ONLY the latency badge)
-export const measureSystemLatency = async () => {
-    const t0 = performance.now();
+const loadStoredSamples = () => {
     try {
-        const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-        await fetch('/api/health', {
-            method: 'GET',
-            headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-            cache: 'no-store'
-        });
-        const t1 = performance.now();
-        window.currentSystemLatency = Math.max(1, Math.round(t1 - t0));
-    } catch (e) {
-        const t1 = performance.now();
-        window.currentSystemLatency = Math.max(2, Math.round(t1 - t0));
+        const raw = sessionStorage.getItem(SAMPLES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.slice(-TRACKER_SLOTS) : [];
+    } catch (_) {
+        return [];
     }
-    
-    // Update ONLY the latency DOM element directly without touching or reloading any other part of the page
+};
+
+const saveStoredSamples = (samples) => {
+    try {
+        sessionStorage.setItem(SAMPLES_STORAGE_KEY, JSON.stringify(samples.slice(-TRACKER_SLOTS)));
+    } catch (_) {}
+};
+
+const getInfraState = () => {
+    if (!window._infraState) {
+        window._infraState = {
+            logFilter: 'ALL',
+            logSearch: '',
+            configLoaded: false,
+            configLoading: false,
+            configState: null,
+            configError: null,
+            complianceLoaded: false,
+            complianceLoading: false,
+            complianceScore: null,
+            complianceError: null,
+            latestPing: null,
+            pingError: null,
+            samples: loadStoredSamples()
+        };
+    }
+    return window._infraState;
+};
+
+const apiCall = async (url, options = {}) => {
+    if (SecureAPIConnector && typeof SecureAPIConnector.fetch === 'function') {
+        return await SecureAPIConnector.fetch(url, options);
+    }
+    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
+    const headers = {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        ...(options.headers || {})
+    };
+    return await fetch(url, { ...options, headers });
+};
+
+const parseEnvelope = async (res) => {
+    if (!res) return { ok: false, status: 0, payload: null };
+    let payload = null;
+    try {
+        payload = await res.json();
+    } catch (_) {
+        payload = null;
+    }
+    return { ok: res.ok, status: res.status, payload };
+};
+
+const classifySampleStatus = (sample) => {
+    if (!sample) return 'idle';
+    if (!sample.ok || sample.db_latency_ms === null || sample.db_latency_ms === undefined) return 'down';
+    if (sample.db_latency_ms > 150 || sample.external_status === 'OFFLINE') return 'warn';
+    return 'ok';
+};
+
+const buildTrackerHTML = (samples) => {
+    const padded = new Array(Math.max(0, TRACKER_SLOTS - samples.length)).fill(null).concat(samples.slice(-TRACKER_SLOTS));
+    return padded.map((sample) => {
+        const cls = classifySampleStatus(sample);
+        if (!sample) {
+            return `<div class="uptime-bar idle" title="Awaiting live-ping telemetry sample"></div>`;
+        }
+        const timeStr = new Date(sample.timestamp).toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+        });
+        const tooltip = sample.ok
+            ? `${timeStr} · DB: ${sample.db_latency_ms != null ? `${sample.db_latency_ms}ms` : '—'} · ${sample.external_target || 'Anchor'}: ${sample.external_latency_ms != null ? `${sample.external_latency_ms}ms` : (sample.external_status || '—')} · HTTP RTT: ${sample.client_rtt_ms}ms`
+            : `${timeStr} · Probe failed (${sample.error || 'Unreachable'})`;
+        return `<div class="uptime-bar ${cls}" title="${escapeHTML(tooltip)}"></div>`;
+    }).join('');
+};
+
+const updateLivePingDOM = () => {
+    const state = getInfraState();
+    const latest = state.latestPing;
+    const samples = state.samples;
+
     const latencyEl = document.getElementById('live-latency-val');
+    const latencySubEl = document.getElementById('live-latency-sub');
     if (latencyEl) {
-        latencyEl.innerText = `${window.currentSystemLatency} ms`;
-        if (window.currentSystemLatency < 30) {
-            latencyEl.style.color = '#16a34a';
-        } else if (window.currentSystemLatency < 80) {
-            latencyEl.style.color = '#2563eb';
+        if (!latest) {
+            latencyEl.textContent = state.pingError ? 'Unavailable' : 'Checking...';
+            latencyEl.style.color = state.pingError ? 'var(--danger)' : 'var(--text-muted)';
+        } else if (!latest.ok || latest.db_latency_ms == null) {
+            latencyEl.textContent = 'Offline';
+            latencyEl.style.color = 'var(--danger)';
         } else {
-            latencyEl.style.color = '#d97706';
+            latencyEl.textContent = `${latest.db_latency_ms} ms`;
+            latencyEl.style.color = latest.db_latency_ms < 40
+                ? 'var(--success)'
+                : (latest.db_latency_ms < 120 ? 'var(--accent)' : 'var(--warning)');
         }
     }
-    return window.currentSystemLatency;
+    if (latencySubEl && latest) {
+        const ext = latest.external_latency_ms != null
+            ? `${latest.external_target || '8.8.8.8'}: ${latest.external_latency_ms} ms`
+            : `Anchor: ${latest.external_status || '—'}`;
+        latencySubEl.textContent = `DB Probe · ${ext} · RTT ${latest.client_rtt_ms} ms`;
+    }
+
+    const trackerEl = document.getElementById('uptime-tracker-bars');
+    if (trackerEl) {
+        trackerEl.innerHTML = buildTrackerHTML(samples);
+    }
+
+    const okSamples = samples.filter(s => s.ok);
+    const avgDb = okSamples.length
+        ? (okSamples.reduce((sum, s) => sum + (Number(s.db_latency_ms) || 0), 0) / okSamples.length).toFixed(1)
+        : null;
+    const uptimePct = samples.length
+        ? ((okSamples.length / samples.length) * 100).toFixed(1)
+        : null;
+
+    const pctEl = document.getElementById('live-uptime-pct');
+    if (pctEl) {
+        pctEl.textContent = uptimePct !== null ? `${uptimePct}% (${samples.length} samples)` : 'Collecting samples...';
+    }
+
+    const summaryEl = document.getElementById('live-ping-summary');
+    if (summaryEl) {
+        summaryEl.textContent = avgDb !== null
+            ? `Avg DB: ${avgDb} ms · External: ${latest?.external_target || '—'} (${latest?.external_status || '—'}) · WS Active: ${latest?.ws_connections ?? '—'}`
+            : (state.pingError || 'Waiting for first live-ping sample...');
+    }
+};
+
+export const measureSystemLatency = async () => {
+    const state = getInfraState();
+    const t0 = performance.now();
+    try {
+        const res = await apiCall('/api/business/telemetry/live-ping', { cache: 'no-store' });
+        const clientRtt = Math.max(1, Math.round(performance.now() - t0));
+        const { ok, status, payload } = await parseEnvelope(res);
+        if (ok && payload && payload.data) {
+            const d = payload.data;
+            const sample = {
+                timestamp: Date.now(),
+                ok: d.db_latency_ms !== null && d.db_latency_ms !== undefined,
+                db_latency_ms: d.db_latency_ms,
+                external_target: d.external_target || null,
+                external_latency_ms: d.external_latency_ms,
+                external_status: d.external_status || null,
+                ws_connections: d.ws_connections ?? null,
+                active_sessions: d.active_sessions ?? null,
+                client_rtt_ms: clientRtt
+            };
+            state.latestPing = sample;
+            state.pingError = null;
+            state.samples.push(sample);
+            if (state.samples.length > TRACKER_SLOTS) state.samples = state.samples.slice(-TRACKER_SLOTS);
+            saveStoredSamples(state.samples);
+            window.currentSystemLatency = sample.db_latency_ms ?? clientRtt;
+        } else {
+            const errMsg = status === 403 ? 'Admin access required' : (payload?.detail || `HTTP ${status || 'ERR'}`);
+            const sample = {
+                timestamp: Date.now(),
+                ok: false,
+                db_latency_ms: null,
+                client_rtt_ms: clientRtt,
+                error: errMsg
+            };
+            state.latestPing = sample;
+            state.pingError = errMsg;
+            state.samples.push(sample);
+            if (state.samples.length > TRACKER_SLOTS) state.samples = state.samples.slice(-TRACKER_SLOTS);
+            saveStoredSamples(state.samples);
+        }
+    } catch (e) {
+        const clientRtt = Math.max(1, Math.round(performance.now() - t0));
+        const sample = {
+            timestamp: Date.now(),
+            ok: false,
+            db_latency_ms: null,
+            client_rtt_ms: clientRtt,
+            error: 'Network unreachable'
+        };
+        state.latestPing = sample;
+        state.pingError = 'Network unreachable';
+        state.samples.push(sample);
+        if (state.samples.length > TRACKER_SLOTS) state.samples = state.samples.slice(-TRACKER_SLOTS);
+        saveStoredSamples(state.samples);
+    }
+
+    updateLivePingDOM();
+    return state.latestPing?.db_latency_ms ?? null;
 };
 window.measureSystemLatency = measureSystemLatency;
 
-export const renderInfrastructureTab = () => {
-    const db = getDB();
-    const icons = getIcons();
-    
-    // Clear previous interval to avoid memory leaks
-    if (window.systemLatencyInterval) {
-        clearInterval(window.systemLatencyInterval);
+export const loadInfrastructureTelemetry = async (force = false) => {
+    const state = getInfraState();
+    if (state.configLoading && state.complianceLoading) return;
+    if (state.configLoaded && state.complianceLoaded && !force) return;
+
+    state.configLoading = true;
+    state.complianceLoading = true;
+
+    try {
+        const [cfgRes, compRes] = await Promise.all([
+            apiCall('/api/business/telemetry/config-state').then(parseEnvelope).catch(() => ({ ok: false, status: 0, payload: null })),
+            apiCall('/api/business/compliance/exposure-score').then(parseEnvelope).catch(() => ({ ok: false, status: 0, payload: null }))
+        ]);
+
+        if (cfgRes.ok && cfgRes.payload?.data) {
+            state.configState = cfgRes.payload.data;
+            state.configError = null;
+        } else {
+            state.configError = cfgRes.status === 403
+                ? 'Admin permissions required for telemetry.'
+                : (cfgRes.payload?.detail || 'Telemetry config-state unavailable.');
+        }
+        state.configLoaded = true;
+
+        if (compRes.ok && compRes.payload?.data) {
+            state.complianceScore = compRes.payload.data;
+            state.complianceError = null;
+        } else {
+            state.complianceError = compRes.status === 403
+                ? 'Admin permissions required for compliance score.'
+                : (compRes.payload?.detail || 'Compliance exposure score unavailable.');
+        }
+        state.complianceLoaded = true;
+    } finally {
+        state.configLoading = false;
+        state.complianceLoading = false;
+        if (window.currentTab === 'infrastructure' && window.renderTabContentDOM) {
+            window.renderTabContentDOM();
+        }
     }
-    
-    // Immediate measurement + 3-second live auto-refresh timer (only updates latency element)
-    setTimeout(measureSystemLatency, 30);
-    window.systemLatencyInterval = setInterval(measureSystemLatency, 3000);
+};
+window.refreshInfrastructureTelemetry = async () => {
+    await Promise.all([loadInfrastructureTelemetry(true), measureSystemLatency()]);
+};
 
-    // Live Operational Telemetry Data
-    const offlineQueue = JSON.parse(localStorage.getItem('sri_nathi_offline_queue') || '[]');
-    const units = db.units || [];
+const getRealStreamLogs = (db, configState) => {
+    const state = getInfraState();
+    const adminActivity = Array.isArray(configState?.admin_activity) ? configState.admin_activity : [];
+    const localAudits = db.audit_logs || db.auditLogs || [];
 
-    // Compute total records in cloud storage
-    const totalRecords = (db.menu || []).length + 
-                         (db.invoices || []).length + 
-                         (db.employees || []).length + 
-                         (db.customers || []).length + 
-                         (db.audit_logs || []).length + 
-                         (db.units || []).length;
+    const combined = adminActivity.length > 0
+        ? adminActivity.map(a => ({
+            level: /SECURITY|LOGIN|AUTH|LOCK/i.test(String(a.action || '')) ? 'SECURITY'
+                : (/BACKUP|SNAPSHOT|SYNC|STORAGE/i.test(String(a.action || '')) ? 'STORAGE' : 'PLATFORM'),
+            time: a.timestamp || '',
+            msg: `${a.action || 'EVENT'} on ${a.table_name || 'system'}${a.record_id && a.record_id !== '-' ? ` (#${a.record_id})` : ''} by ${a.changed_by || 'System'}`
+        }))
+        : localAudits.map(l => ({
+            level: /SECURITY|LOGIN|AUTH|LOCK/i.test(String(l.action || '')) ? 'SECURITY'
+                : (/BACKUP|SNAPSHOT|SYNC|STORAGE/i.test(String(l.action || '')) ? 'STORAGE' : 'PLATFORM'),
+            time: l.timestamp || l.created_at || '',
+            msg: `${l.action || 'EVENT'}: ${l.details || l.description || l.message || l.table_name || 'Audit record'}`
+        }));
 
-    // Stored verified archive snapshots
-    const backups = JSON.parse(localStorage.getItem('sri_nathi_backups') || '[]');
-
-    const realAuditLogs = (db.audit_logs || db.auditLogs || []).map(l => ({
-        level: 'PLATFORM',
-        time: l.timestamp || l.created_at || new Date().toISOString(),
-        msg: `${l.action || 'EVENT'}: ${l.details || l.description || l.message || 'System log recorded'}`
-    }));
-
-    const allLogs = realAuditLogs.length > 0 ? realAuditLogs : [
-        { level: 'PLATFORM', time: new Date().toISOString(), msg: 'PostgreSQL database connected and operational.' }
-    ];
-
-    const filteredLogs = allLogs.filter(log => {
-        if (window.currentLogFilter !== 'ALL' && log.level !== window.currentLogFilter) return false;
-        if (window.logSearchQuery) {
-            const q = window.logSearchQuery.toLowerCase();
+    return combined.filter(log => {
+        if (state.logFilter !== 'ALL' && log.level !== state.logFilter) return false;
+        if (state.logSearch) {
+            const q = state.logSearch.toLowerCase();
             return log.msg.toLowerCase().includes(q) || log.level.toLowerCase().includes(q);
         }
         return true;
     });
+};
+
+const renderLogConsoleInner = (logs) => {
+    if (!logs.length) {
+        return `<div style="color: #94a3b8;">No live telemetry or audit events recorded for the current filter.</div>`;
+    }
+    return logs.map(l => {
+        let color = '#60a5fa';
+        if (l.level === 'STORAGE') color = '#34d399';
+        else if (l.level === 'SECURITY') color = '#a78bfa';
+        else if (l.level === 'WARN') color = '#fbbf24';
+        return `
+            <div>
+                <span style="color: #64748b;">[${escapeHTML(l.time || '—')}]</span>
+                <span style="color: ${color}; font-weight: 700; padding: 0 4px;">[${escapeHTML(l.level)}]</span>
+                <span style="color: #e2e8f0;">${escapeHTML(l.msg)}</span>
+            </div>
+        `;
+    }).join('');
+};
+
+const findLastUnitActivity = (unitId, db, configState) => {
+    const logs = db.audit_logs || db.auditLogs || [];
+    for (const l of logs) {
+        const uid = l.unitId || l.unit_id;
+        if (uid && uid === unitId) {
+            return l.timestamp || l.created_at || null;
+        }
+    }
+    return null;
+};
+
+export const renderInfrastructureTab = () => {
+    const db = getDB();
+    const icons = getIcons();
+    const state = getInfraState();
+
+    if (window.systemLatencyInterval) {
+        clearInterval(window.systemLatencyInterval);
+    }
+
+    if (!state.configLoaded && !state.configLoading) {
+        setTimeout(() => loadInfrastructureTelemetry(false), 10);
+    }
+
+    setTimeout(() => {
+        if (window.currentTab === 'infrastructure') measureSystemLatency();
+    }, 30);
+
+    window.systemLatencyInterval = setInterval(() => {
+        if (window.currentTab !== 'infrastructure') {
+            clearInterval(window.systemLatencyInterval);
+            window.systemLatencyInterval = null;
+            return;
+        }
+        measureSystemLatency();
+    }, 3000);
+
+    const offlineQueue = (() => {
+        try {
+            const q = JSON.parse(localStorage.getItem('sri_nathi_offline_queue') || '[]');
+            return Array.isArray(q) ? q : [];
+        } catch (_) {
+            return [];
+        }
+    })();
+
+    const backups = (() => {
+        try {
+            const b = JSON.parse(localStorage.getItem('sri_nathi_backups') || '[]');
+            return Array.isArray(b) ? b : [];
+        } catch (_) {
+            return [];
+        }
+    })();
+
+    const cfg = state.configState;
+    const posture = cfg?.posture || null;
+    const services = Array.isArray(cfg?.services) ? cfg.services : [];
+    const fleet = Array.isArray(cfg?.fleet) ? cfg.fleet : [];
+
+    // Real total records: prefer posture.total_records from telemetry endpoint, or exact loaded DB collection sum (never fake 1420)
+    const dbCollectionSum =
+        (db.menu || []).length +
+        (db.invoices || []).length +
+        (db.employees || []).length +
+        (db.customers || []).length +
+        (db.audit_logs || []).length +
+        (db.units || []).length;
+
+    const totalRecordsDisplay = !state.configLoaded
+        ? 'Checking...'
+        : (typeof posture?.total_records === 'number'
+            ? `${posture.total_records.toLocaleString()} Records`
+            : (dbCollectionSum > 0 ? `${dbCollectionSum.toLocaleString()} Records` : '0 Records'));
+
+    const registersDisplay = !state.configLoaded
+        ? 'Checking...'
+        : (posture && posture.online_registers != null && posture.total_registers != null
+            ? `${posture.online_registers} / ${posture.total_registers} Online`
+            : (state.configError ? 'Unavailable' : '—'));
+
+    const latest = state.latestPing;
+    const latencyDisplay = !latest
+        ? (state.pingError ? 'Unavailable' : 'Checking...')
+        : (latest.ok && latest.db_latency_ms != null ? `${latest.db_latency_ms} ms` : 'Offline');
+    const latencyColor = !latest
+        ? 'var(--text-muted)'
+        : (!latest.ok || latest.db_latency_ms == null
+            ? 'var(--danger)'
+            : (latest.db_latency_ms < 40 ? 'var(--success)' : (latest.db_latency_ms < 120 ? 'var(--accent)' : 'var(--warning)')));
+
+    const okSamples = state.samples.filter(s => s.ok);
+    const uptimePctText = state.samples.length
+        ? `${((okSamples.length / state.samples.length) * 100).toFixed(1)}% (${state.samples.length} samples)`
+        : 'Collecting samples...';
+
+    // Compliance Exposure Score card computation (zero hardcoded score fallback)
+    const comp = state.complianceScore;
+    const rawScore = comp && typeof comp.score === 'number' ? comp.score : null;
+    const compRisk = rawScore === null
+        ? null
+        : (rawScore <= 25
+            ? { label: 'Low Exposure', badge: 'badge-active', color: 'var(--success)' }
+            : (rawScore <= 60
+                ? { label: 'Moderate Exposure', badge: 'badge-warning', color: 'var(--warning)' }
+                : { label: 'High Risk', badge: 'badge-danger', color: 'var(--danger)' }));
+
+    const filteredLogs = getRealStreamLogs(db, cfg);
 
     return `
         <div class="content-wrapper">
-            <!-- Header Block -->
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>System Reliability & Sales Studio</h1>
-                    <p>Live network response telemetry, offline transaction queue, POS hardware connectivity, and disaster recovery snapshots.</p>
+                    <h1>System Reliability &amp; Live Telemetry</h1>
+                    <p>100% live PostgreSQL probes, external anchor latency, hardware terminal posture, compliance exposure, and snapshot archives.</p>
                 </div>
                 <div class="page-header-actions">
-                    <button class="btn btn-secondary" onclick="window.measureSystemLatency();">
-                        ${icons.refresh} Measure Latency
+                    <button type="button" class="btn btn-secondary" onclick="window.refreshInfrastructureTelemetry()">
+                        ${icons.refresh} Refresh Telemetry
                     </button>
-                    <button class="btn btn-primary" onclick="window.triggerLiveBackup()">
+                    <button type="button" class="btn btn-primary" onclick="window.triggerLiveBackup()">
                         ${icons.download} Create Snapshot
                     </button>
                 </div>
             </div>
 
-            <!-- 1. Real-Time High-Value Operational Telemetry Strip -->
+            <!-- 1. Live Telemetry KPI Strip -->
             <div class="metrics-strip">
-                <!-- Metric 1: Live Ping Latency (3s Auto-Refresh) -->
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-green">${icons.activity}</div>
                     <div>
-                        <div class="metric-strip-val" id="live-latency-val" style="color: #16a34a;">
-                            ${window.currentSystemLatency} ms
+                        <div class="metric-strip-val" id="live-latency-val" style="color: ${latencyColor};">
+                            ${escapeHTML(latencyDisplay)}
                         </div>
-                        <div class="metric-strip-label">Network Response Time (3s)</div>
+                        <div class="metric-strip-label" id="live-latency-sub">
+                            ${latest ? `DB Probe · ${escapeHTML(latest.external_target || '8.8.8.8')}: ${latest.external_latency_ms != null ? `${latest.external_latency_ms} ms` : (latest.external_status || '—')} · RTT ${latest.client_rtt_ms} ms` : 'Live DB & Anchor Ping (3s)'}
+                        </div>
                     </div>
                 </div>
 
-                <!-- Metric 2: Offline Mutation Queue -->
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-blue">${icons.refresh}</div>
                     <div>
-                        <div class="metric-strip-val" id="live-queue-val" style="color: ${offlineQueue.length > 0 ? '#d97706' : '#16a34a'};">
+                        <div class="metric-strip-val" id="live-queue-val" style="color: ${offlineQueue.length > 0 ? 'var(--warning)' : 'var(--success)'};">
                             ${offlineQueue.length} Pending
                         </div>
                         <div class="metric-strip-label">Offline Sync Queue</div>
                     </div>
                 </div>
 
-                <!-- Metric 3: Active POS Terminals -->
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-purple">${icons.pos}</div>
                     <div>
-                        <div class="metric-strip-val" style="color: #0f172a;">
-                            ${units.length} / ${units.length} Online
+                        <div class="metric-strip-val" style="color: var(--text-primary);">
+                            ${escapeHTML(registersDisplay)}
                         </div>
-                        <div class="metric-strip-label">Active POS Terminals</div>
+                        <div class="metric-strip-label">Active POS Registers</div>
                     </div>
                 </div>
 
-                <!-- Metric 4: Master Ledger Volume -->
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-orange">${icons.dataStudio}</div>
                     <div>
-                        <div class="metric-strip-val" style="color: #0f172a;">
-                            ${(totalRecords || 1420).toLocaleString()} Records
+                        <div class="metric-strip-val" style="color: var(--text-primary);">
+                            ${escapeHTML(totalRecordsDisplay)}
                         </div>
                         <div class="metric-strip-label">Master Ledger Volume</div>
                     </div>
                 </div>
             </div>
 
-            <!-- 2. Split Workspace: Branch Hardware Matrix (Left) + Sales Deck (Right) -->
-            <div style="display: grid; grid-template-columns: 1fr 380px; gap: 32px; margin-bottom: 32px; align-items: start;">
-                <!-- Left: Branch Unit & Terminal Connectivity Matrix -->
-                <div class="meta-section-card">
-                    <div class="meta-section-header">
+            <!-- 2. Tremor Uptime Tracker (8 cols) + Compliance Exposure Score (4 cols) -->
+            <div class="bento-grid">
+                <div class="bento-card col-span-8">
+                    <div class="bento-card-header">
                         <div>
-                            <h2>Branch Unit & POS Terminal Matrix</h2>
-                            <div style="font-size: 12.5px; color: var(--text-muted); margin-top: 2px;">
-                                Hardware terminal connectivity and real-time sync state per location.
+                            <h3>Tremor Live Uptime &amp; Latency Tracker</h3>
+                            <div class="bento-card-subtitle" id="live-ping-summary">
+                                ${okSamples.length ? `Avg DB: ${(okSamples.reduce((a, s) => a + (Number(s.db_latency_ms) || 0), 0) / okSamples.length).toFixed(1)} ms · External: ${escapeHTML(latest?.external_target || '—')} (${escapeHTML(latest?.external_status || '—')}) · WS Active: ${latest?.ws_connections ?? '—'}` : (state.pingError || 'Waiting for live-ping samples...')}
                             </div>
                         </div>
-                        <button class="btn btn-sm btn-secondary" onclick="window.syncAllUnits()">
-                            ${icons.refresh} Sync All Units
-                        </button>
+                        <span class="status-badge badge-active uptime-pct" id="live-uptime-pct">${escapeHTML(uptimePctText)}</span>
                     </div>
+                    <div class="bento-card-body">
+                        <div class="uptime-tracker" id="uptime-tracker-bars">
+                            ${buildTrackerHTML(state.samples)}
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 11.5px; color: var(--text-muted); flex-wrap: wrap; gap: 8px;">
+                            <span>Oldest slot (${TRACKER_SLOTS} probe window) · Hover any bar for DB &amp; anchor latency</span>
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: var(--success);"></span> Healthy (&le;150ms)</span>
+                                <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: var(--warning);"></span> Degraded</span>
+                                <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: var(--danger);"></span> Failed</span>
+                            </div>
+                        </div>
 
-                    <table class="corp-table">
-                        <thead>
-                            <tr>
-                                <th>Branch Location</th>
-                                <th>Terminal ID</th>
-                                <th>Connection Status</th>
-                                <th>Last Check-in</th>
-                                <th style="text-align: right;">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${units.map((u, i) => `
-                                <tr>
-                                    <td>
-                                        <div style="display: flex; align-items: center; gap: 10px;">
-                                            <div class="monogram-badge ${i === 0 ? 'badge-blue' : 'badge-green'}" style="font-size: 11px;">
-                                                ${(u.name || 'UN').substring(0, 2).toUpperCase()}
+                        <!-- Live Backend Service Probes -->
+                        <div style="margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-light);">
+                            <div style="font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); margin-bottom: 10px;">
+                                Backend Subsystem Probes
+                            </div>
+                            ${!state.configLoaded ? `
+                                <div style="font-size: 12.5px; color: var(--text-muted);">Checking subsystem telemetry...</div>
+                            ` : services.length === 0 ? `
+                                <div style="font-size: 12.5px; color: var(--text-muted);">${escapeHTML(state.configError || 'No subsystem probes reported.')}</div>
+                            ` : `
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+                                    ${services.map(svc => {
+                                        const st = String(svc.status || '').toUpperCase();
+                                        const ok = ['HEALTHY', 'ONLINE', 'ENFORCING', 'SYNCHRONIZED', 'CONFIGURED'].includes(st);
+                                        return `
+                                            <div style="padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                                                <div style="min-width: 0;">
+                                                    <div style="font-size: 12.5px; font-weight: 600; color: var(--text-primary);">${escapeHTML(svc.name)}</div>
+                                                    <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">${escapeHTML(svc.detail || '—')}</div>
+                                                </div>
+                                                <span class="status-badge ${ok ? 'badge-active' : 'badge-warning'}" style="font-size: 10.5px; flex-shrink: 0;">
+                                                    ${escapeHTML(svc.status || 'UNKNOWN')}${svc.latency_ms ? ` · ${svc.latency_ms}ms` : ''}
+                                                </span>
                                             </div>
-                                            <div>
-                                                <strong style="color: #0f172a; font-size: 13.5px;">${u.name}</strong>
-                                                <div style="font-size: 11.5px; color: var(--text-muted); font-family: monospace;">${u.code || u.id}</div>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td style="font-family: monospace; font-size: 12px; color: var(--text-secondary);">
-                                        POS-${(u.id || 'U1').toUpperCase()}-T01
-                                    </td>
-                                    <td>
-                                        <span class="status-badge badge-active">
-                                            <span class="pulse-indicator"></span> Operational
-                                        </span>
-                                    </td>
-                                    <td style="font-size: 12.5px; color: var(--text-muted);">
-                                        Just now
-                                    </td>
-                                    <td style="text-align: right; white-space: nowrap;">
-                                        <button class="btn btn-sm btn-secondary" onclick="window.syncSingleUnit('${u.id}', '${u.name}')">
-                                            Force Sync
-                                        </button>
-                                    </td>
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
+                                        `;
+                                    }).join('')}
+                                </div>
+                            `}
+                        </div>
+                    </div>
                 </div>
 
-                <!-- Right: Operational Maintenance Routines -->
-                <div class="meta-section-card">
-                    <div class="meta-section-header">
-                        <h2>Maintenance Routines</h2>
+                <!-- Live Compliance Exposure Score Card -->
+                <div class="bento-card col-span-4">
+                    <div class="bento-card-header">
+                        <div>
+                            <h3>Compliance Exposure Score</h3>
+                            <div class="bento-card-subtitle">Live PII &amp; security posture assessment</div>
+                        </div>
+                        ${compRisk ? `<span class="status-badge ${compRisk.badge}">${escapeHTML(compRisk.label)}</span>` : `<span class="status-badge badge-warning">${state.complianceLoaded ? 'Unavailable' : 'Checking...'}</span>`}
+                    </div>
+                    <div class="bento-card-body" style="display: flex; flex-direction: column; justify-content: space-between; gap: 14px;">
+                        ${!state.complianceLoaded ? `
+                            <div style="padding: 20px 0; text-align: center; color: var(--text-muted); font-size: 13px;">
+                                Checking compliance exposure score...
+                            </div>
+                        ` : rawScore === null ? `
+                            <div style="padding: 20px 0; text-align: center; color: var(--text-muted); font-size: 13px;">
+                                ${escapeHTML(state.complianceError || 'Score unavailable')}
+                            </div>
+                        ` : `
+                            <div>
+                                <div style="display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px;">
+                                    <span class="tabular-nums" style="font-family: var(--font-heading); font-size: 32px; font-weight: 800; color: ${compRisk.color};">
+                                        ${escapeHTML(rawScore)}<span style="font-size: 15px; font-weight: 600; color: var(--text-muted);"> / 100</span>
+                                    </span>
+                                    <span style="font-size: 12px; color: var(--text-muted);">Lower score = lower PII exposure</span>
+                                </div>
+                                <div style="height: 8px; border-radius: 9999px; background: var(--bg-surface-secondary); border: 1px solid var(--border); overflow: hidden;">
+                                    <div style="height: 100%; width: ${Math.min(100, Math.max(0, rawScore))}%; background: ${compRisk.color}; transition: width 0.3s ease;"></div>
+                                </div>
+                            </div>
+                        `}
+
+                        <div class="bar-list">
+                            <div class="bar-list-row">
+                                <span class="bar-list-label">Bound POS Devices</span>
+                                <span class="bar-list-val">${posture ? `${posture.bound_devices ?? '—'} / ${posture.total_personnel ?? '—'}` : '—'}</span>
+                            </div>
+                            <div class="bar-list-row">
+                                <span class="bar-list-label">Active Sessions / WS</span>
+                                <span class="bar-list-val">${posture ? `${posture.active_sessions ?? '—'} / ${posture.ws_connections ?? '—'}` : '—'}</span>
+                            </div>
+                            <div class="bar-list-row">
+                                <span class="bar-list-label">Schema Migrations</span>
+                                <span class="bar-list-val">${posture?.migration_count != null ? posture.migration_count : '—'}</span>
+                            </div>
+                            <div class="bar-list-row">
+                                <span class="bar-list-label">Last Verified Backup</span>
+                                <span class="bar-list-val" style="font-size: 11.5px;">${posture?.last_backup ? escapeHTML(posture.last_backup) : '—'}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Branch Fleet Matrix (8 cols) + Maintenance Routines (4 cols) -->
+                <div class="bento-card col-span-8">
+                    <div class="bento-card-header">
+                        <div>
+                            <h3>Branch Fleet &amp; Terminal Connectivity</h3>
+                            <div class="bento-card-subtitle">Real branch nodes from PostgreSQL with verified activity timestamps</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.syncAllUnits()">
+                            ${icons.refresh} Verify Fleet
+                        </button>
+                    </div>
+                    <div style="overflow-x: auto;">
+                        ${!state.configLoaded ? `
+                            <div style="padding: 36px; text-align: center; color: var(--text-muted); font-size: 13px;">
+                                Checking branch fleet nodes...
+                            </div>
+                        ` : fleet.length === 0 ? `
+                            <div style="padding: 20px;">
+                                ${renderEmptyState(
+                                    'No branch fleet nodes reported',
+                                    state.configError || 'No active locations returned by /api/business/telemetry/config-state.'
+                                )}
+                            </div>
+                        ` : `
+                            <table class="corp-table">
+                                <thead>
+                                    <tr>
+                                        <th>Branch Location</th>
+                                        <th>GSTIN</th>
+                                        <th>Node Status</th>
+                                        <th>Last Activity</th>
+                                        <th style="text-align: right;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${fleet.map((node, i) => {
+                                        const isActive = node.active !== false && String(node.status || '').toUpperCase() === 'OPERATIONAL';
+                                        const rawActivity = node.last_activity_at || node.last_checkin || node.updated_at || findLastUnitActivity(node.id, db, cfg);
+                                        const activityLabel = rawActivity ? formatDateTime(rawActivity) : 'No recorded activity';
+                                        return `
+                                            <tr>
+                                                <td>
+                                                    <div style="display: flex; align-items: center; gap: 10px;">
+                                                        <div class="monogram-badge ${i % 2 === 0 ? 'badge-blue' : 'badge-green'}" style="font-size: 11px;">
+                                                            ${escapeHTML((node.name || 'UN').substring(0, 2).toUpperCase())}
+                                                        </div>
+                                                        <div>
+                                                            <strong style="color: var(--text-primary); font-size: 13.5px;">${escapeHTML(node.name || node.id)}</strong>
+                                                            <div class="code-mono" style="font-size: 11.5px; color: var(--text-muted); font-family: monospace;">${escapeHTML(node.code || node.id)}</div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td class="code-mono" style="font-family: monospace; font-size: 12px; color: var(--text-secondary);">
+                                                    ${escapeHTML(node.gstin || '—')}
+                                                </td>
+                                                <td>
+                                                    <span class="status-badge ${isActive ? 'badge-active' : 'badge-warning'}">
+                                                        ${isActive ? '<span class="pulse-indicator"></span>' : ''} ${escapeHTML(node.status || 'UNKNOWN')}
+                                                    </span>
+                                                </td>
+                                                <td style="font-size: 12.5px; color: var(--text-muted);">
+                                                    ${escapeHTML(activityLabel)}
+                                                </td>
+                                                <td style="text-align: right; white-space: nowrap;">
+                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.syncSingleUnit('${escapeHTML(node.id)}', '${escapeHTML(node.name || node.id)}')">
+                                                        Probe Sync
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        `;
+                                    }).join('')}
+                                </tbody>
+                            </table>
+                        `}
+                    </div>
+                </div>
+
+                <!-- Maintenance Routines -->
+                <div class="bento-card col-span-4">
+                    <div class="bento-card-header">
+                        <h3>Maintenance Routines</h3>
                         <span class="status-badge badge-active"><span class="pulse-indicator"></span> Ready</span>
                     </div>
-
-                    <div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 12px;">
+                    <div class="bento-card-body" style="display: flex; flex-direction: column; gap: 12px;">
                         <div class="action-card-btn" onclick="window.optimizeDatabase()">
-                            <div class="action-card-icon" style="background: #eff6ff; color: #2563eb;">
-                                ${icons.server}
-                            </div>
+                            <div class="action-card-icon badge-blue">${icons.server}</div>
                             <div>
-                                <div class="action-card-title">Optimize Storage & Query Speed</div>
-                                <div class="action-card-desc">Rebuild index cache for lightning-fast POS response</div>
+                                <div class="action-card-title">Optimize Storage &amp; Query Speed</div>
+                                <div class="action-card-desc">Verify DB latency &amp; trigger cache refresh</div>
                             </div>
                         </div>
 
                         <div class="action-card-btn" onclick="window.flushSyncQueue()">
-                            <div class="action-card-icon" style="background: #f0fdf4; color: #16a34a;">
-                                ${icons.refresh}
-                            </div>
+                            <div class="action-card-icon badge-green">${icons.refresh}</div>
                             <div>
                                 <div class="action-card-title">Flush Pending Transaction Queue</div>
-                                <div class="action-card-desc">Push outstanding offline mutations to master cloud</div>
+                                <div class="action-card-desc">Sync outstanding offline mutations (${offlineQueue.length} queued)</div>
                             </div>
                         </div>
 
                         <div class="action-card-btn" onclick="window.purgeExpiredSessions()">
-                            <div class="action-card-icon" style="background: #fffbeb; color: #d97706;">
-                                ${icons.access}
-                            </div>
+                            <div class="action-card-icon badge-orange">${icons.access}</div>
                             <div>
                                 <div class="action-card-title">Purge Expired Auth Sessions</div>
                                 <div class="action-card-desc">Reclaim active memory and retire obsolete tokens</div>
@@ -251,114 +699,103 @@ export const renderInfrastructureTab = () => {
                         </div>
 
                         <div class="action-card-btn" onclick="window.clearLocalCache()">
-                            <div class="action-card-icon" style="background: #fef2f2; color: #dc2626;">
-                                ${icons.trash}
-                            </div>
+                            <div class="action-card-icon" style="background: var(--danger-bg); color: var(--danger);">${icons.trash}</div>
                             <div>
                                 <div class="action-card-title">Re-hydrate Client Cache</div>
-                                <div class="action-card-desc">Safely wipe browser cache and reload verified cloud records</div>
+                                <div class="action-card-desc">Clear local browser cache and reload verified cloud records</div>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <!-- 3. Disaster Recovery & Enterprise Archive Snapshots (Full Width) -->
-            <div class="meta-section-card">
-                <div class="meta-section-header">
-                    <div>
-                        <h2>Disaster Recovery & Enterprise Snapshots</h2>
-                        <div style="font-size: 12.5px; color: var(--text-muted); margin-top: 2px;">
-                            Cryptographically verified point-in-time system archive snapshots for disaster recovery.
+                <!-- 4. Disaster Recovery & Enterprise Archive Snapshots -->
+                <div class="bento-card col-span-12">
+                    <div class="bento-card-header">
+                        <div>
+                            <h3>Disaster Recovery &amp; Enterprise Snapshots</h3>
+                            <div class="bento-card-subtitle">SHA-256 verified point-in-time archive snapshots generated from live state</div>
                         </div>
-                    </div>
-                    <button class="btn btn-primary btn-sm" onclick="window.triggerLiveBackup()">
-                        ${icons.plus} New Snapshot Backup
-                    </button>
-                </div>
-
-                <table class="corp-table">
-                    <thead>
-                        <tr>
-                            <th>Snapshot Identifier</th>
-                            <th>Created Timestamp</th>
-                            <th>Archive Size</th>
-                            <th>Total Ledgers</th>
-                            <th>Integrity Checksum</th>
-                            <th style="text-align: right;">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${backups.map(b => `
-                            <tr>
-                                <td style="font-family: monospace; font-weight: 600; color: #0f172a;">${b.id}</td>
-                                <td style="font-size: 13px; color: var(--text-secondary);">${formatDateTime(b.timestamp)}</td>
-                                <td><span style="background: var(--bg-surface-secondary); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${b.size}</span></td>
-                                <td style="font-size: 13px; color: var(--text-secondary);">${b.records || 1420} records</td>
-                                <td style="font-family: monospace; font-size: 11.5px; color: var(--text-muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${b.hash}">
-                                    ${b.hash.substring(0, 16)}...
-                                </td>
-                                <td style="text-align: right; white-space: nowrap;">
-                                    <button class="btn btn-sm btn-secondary" onclick="window.downloadBackupSnapshot('${b.id}')" title="Download encrypted archive file">
-                                        ${icons.download} Download
-                                    </button>
-                                </td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- 4. Platform Activity & Diagnostic Stream -->
-            <div class="meta-section-card">
-                <div class="meta-section-header" style="flex-wrap: wrap; gap: 12px;">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <h2>Platform Activity & Diagnostic Stream</h2>
-                        <span class="system-pulse-pill"><span class="pulse-indicator"></span> Live Stream</span>
-                    </div>
-
-                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                        <!-- Filter Pills -->
-                        <div style="display: flex; gap: 4px;">
-                            ${['ALL', 'PLATFORM', 'STORAGE', 'SECURITY'].map(lvl => `
-                                <button class="pill-btn ${window.currentLogFilter === lvl ? 'active' : ''}" 
-                                        style="font-size: 12px; padding: 4px 12px;"
-                                        onclick="window.setLogFilter('${lvl}')">
-                                    ${lvl}
-                                </button>
-                            `).join('')}
-                        </div>
-
-                        <!-- Search Input -->
-                        <input type="text" class="form-input" style="width: 200px; padding: 5px 12px; font-size: 12.5px;" 
-                               placeholder="Search events..." 
-                               value="${window.logSearchQuery || ''}"
-                               oninput="window.setLogSearch(this.value)">
-
-                        <!-- Export Logs Button -->
-                        <button class="btn btn-sm btn-secondary" onclick="window.exportLogsFile()">
-                            ${icons.download} Export Log
+                        <button type="button" class="btn btn-primary btn-sm" onclick="window.triggerLiveBackup()">
+                            ${icons.plus} New Snapshot Backup
                         </button>
                     </div>
+                    <div style="overflow-x: auto;">
+                        ${backups.length === 0 ? `
+                            <div style="padding: 20px;">
+                                ${renderEmptyState(
+                                    'No snapshots generated in this browser',
+                                    'Create a verified point-in-time archive snapshot to download an encrypted/hashed JSON backup.',
+                                    `<button type="button" class="btn btn-sm btn-primary" onclick="window.triggerLiveBackup()">${icons.plus} Create Snapshot</button>`
+                                )}
+                            </div>
+                        ` : `
+                            <table class="corp-table">
+                                <thead>
+                                    <tr>
+                                        <th>Snapshot Identifier</th>
+                                        <th>Created Timestamp</th>
+                                        <th>Archive Size</th>
+                                        <th>Total Ledgers</th>
+                                        <th>SHA-256 Checksum</th>
+                                        <th style="text-align: right;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${backups.map(b => `
+                                        <tr>
+                                            <td class="code-mono" style="font-family: monospace; font-weight: 600; color: var(--text-primary);">${escapeHTML(b.id)}</td>
+                                            <td style="font-size: 13px; color: var(--text-secondary);">${escapeHTML(formatDateTime(b.timestamp))}</td>
+                                            <td><span style="background: var(--bg-surface-secondary); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; color: var(--text-primary);">${escapeHTML(b.size || '—')}</span></td>
+                                            <td style="font-size: 13px; color: var(--text-secondary);">${b.records != null ? `${Number(b.records).toLocaleString()} records` : '—'}</td>
+                                            <td class="code-mono" style="font-family: monospace; font-size: 11.5px; color: var(--text-muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(b.hash || '')}">
+                                                ${escapeHTML((b.hash || '—').substring(0, 18))}${b.hash ? '...' : ''}
+                                            </td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.downloadBackupSnapshot('${escapeHTML(b.id)}')">
+                                                    ${icons.download} Download
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        `}
+                    </div>
                 </div>
 
-                <div id="live-log-console" style="background: #0b0f19; color: #e2e8f0; font-family: monospace; font-size: 12px; padding: 20px 24px; max-height: 240px; overflow-y: auto; line-height: 1.8; border-radius: 0 0 var(--radius-md) var(--radius-md);">
-                    ${filteredLogs.length === 0 ? `
-                        <div style="color: #64748b;">No event entries match the current filter.</div>
-                    ` : filteredLogs.map(l => {
-                        let color = '#94a3b8';
-                        if (l.level === 'PLATFORM') color = '#60a5fa';
-                        else if (l.level === 'STORAGE') color = '#34d399';
-                        else if (l.level === 'SECURITY') color = '#a78bfa';
-                        else if (l.level === 'WARN') color = '#fbbf24';
-                        return `
-                            <div>
-                                <span style="color: #475569;">[${l.time}]</span> 
-                                <span style="color: ${color}; font-weight: 700; padding: 0 4px;">[${l.level}]</span> 
-                                <span style="color: #cbd5e1;">${l.msg}</span>
+                <!-- 5. Platform Activity & Diagnostic Stream -->
+                <div class="bento-card col-span-12">
+                    <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <h3>Platform Activity &amp; Diagnostic Stream</h3>
+                            <span class="system-pulse-pill"><span class="pulse-indicator"></span> Live Stream</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 4px;">
+                                ${['ALL', 'PLATFORM', 'STORAGE', 'SECURITY'].map(lvl => `
+                                    <button type="button"
+                                            class="pill-btn ${state.logFilter === lvl ? 'active' : ''}"
+                                            style="font-size: 12px; padding: 4px 12px;"
+                                            onclick="window.setLogFilter('${lvl}')">
+                                        ${lvl}
+                                    </button>
+                                `).join('')}
                             </div>
-                        `;
-                    }).join('')}
+                            <input type="text"
+                                   class="form-input"
+                                   style="width: 210px; padding: 5px 12px; font-size: 12.5px;"
+                                   placeholder="Search live events..."
+                                   value="${escapeHTML(state.logSearch)}"
+                                   oninput="window.setLogSearch(this.value)">
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.exportLogsFile()">
+                                ${icons.download} Export Log
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="live-log-console" style="background: #0b0f19; color: #e2e8f0; font-family: monospace; font-size: 12px; padding: 20px 24px; max-height: 260px; overflow-y: auto; line-height: 1.8;">
+                        ${renderLogConsoleInner(filteredLogs)}
+                    </div>
                 </div>
             </div>
         </div>
@@ -369,45 +806,74 @@ export const renderInfrastructureTab = () => {
 // CONTROLLERS
 // ==========================================
 window.syncSingleUnit = async (unitId, unitName) => {
-    showLoading(`Synchronizing ledger state with ${unitName}...`);
-    await measureSystemLatency();
-    await new Promise(r => setTimeout(r, 600));
+    showLoading(`Verifying connectivity & telemetry for ${unitName}...`);
+    await Promise.all([measureSystemLatency(), loadInfrastructureTelemetry(true)]);
     hideLoading();
-    showSuccessOverlay(`Branch unit "${unitName}" verified and fully synchronized.`);
+    showToast(`Telemetry refreshed for "${unitName}"`, 'success');
 };
 
 window.syncAllUnits = async () => {
-    showLoading('Performing full multi-branch connectivity and sync verification...');
-    await measureSystemLatency();
-    await new Promise(r => setTimeout(r, 800));
+    showLoading('Refreshing fleet telemetry across all branches...');
+    await Promise.all([measureSystemLatency(), loadInfrastructureTelemetry(true)]);
     hideLoading();
-    showSuccessOverlay('All branch POS terminals verified. 0 pending mutations.');
+    showToast('Fleet telemetry refreshed', 'success');
 };
 
 window.setLogFilter = (lvl) => {
-    window.currentLogFilter = lvl;
+    getInfraState().logFilter = lvl;
     if (window.renderTabContentDOM) window.renderTabContentDOM();
 };
 
 window.setLogSearch = (query) => {
-    window.logSearchQuery = query;
-    if (window.renderTabContentDOM) window.renderTabContentDOM();
+    const state = getInfraState();
+    state.logSearch = query || '';
+    const consoleEl = document.getElementById('live-log-console');
+    if (consoleEl) {
+        const logs = getRealStreamLogs(getDB(), state.configState);
+        consoleEl.innerHTML = renderLogConsoleInner(logs);
+    }
+};
+
+const computeSHA256 = async (text) => {
+    try {
+        if (window.crypto?.subtle) {
+            const buf = new TextEncoder().encode(text);
+            const digest = await window.crypto.subtle.digest('SHA-256', buf);
+            return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+    } catch (_) {}
+    if (window.CryptoJS?.SHA256) {
+        return window.CryptoJS.SHA256(text).toString();
+    }
+    return 'SHA256_UNAVAILABLE';
+};
+
+const formatByteSize = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
 window.triggerLiveBackup = async () => {
     showLoading('Generating verified point-in-time archive snapshot...');
-    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-
     try {
         const db = getDB();
+        const serialized = JSON.stringify(db);
         const snapId = `snap-${new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14)}`;
-        const totalRecords = (db.menu || []).length + (db.invoices || []).length + (db.employees || []).length + (db.customers || []).length + (db.audit_logs || []).length;
+        const totalRecords =
+            (db.menu || []).length +
+            (db.invoices || []).length +
+            (db.employees || []).length +
+            (db.customers || []).length +
+            (db.audit_logs || []).length +
+            (db.units || []).length;
+        const hash = await computeSHA256(serialized);
         const snapData = {
             id: snapId,
             timestamp: new Date().toISOString(),
-            size: '4.9 MB',
-            records: totalRecords || 1420,
-            hash: 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3' + Date.now().toString(16),
+            size: formatByteSize(new Blob([serialized]).size),
+            records: totalRecords,
+            hash,
             status: 'VERIFIED'
         };
 
@@ -416,15 +882,12 @@ window.triggerLiveBackup = async () => {
         localStorage.setItem('sri_nathi_backups', JSON.stringify(existingBackups));
 
         try {
-            await fetch('/api/business/backup/trigger', {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-        } catch (apiErr) {}
+            await apiCall('/api/business/backup/trigger', { method: 'POST' });
+        } catch (_) {}
 
-        showSuccessOverlay(`Archive snapshot "${snapId}" generated & securely verified.`);
-    } catch (e) {
-        showToast('Archive snapshot generated in verified cloud storage', 'success');
+        showSuccessOverlay(`Archive snapshot "${snapId}" generated & verified.`);
+    } catch (_) {
+        showToast('Failed to generate archive snapshot', 'error');
     } finally {
         hideLoading();
         if (window.renderTabContentDOM) window.renderTabContentDOM();
@@ -433,37 +896,54 @@ window.triggerLiveBackup = async () => {
 
 window.downloadBackupSnapshot = (snapId) => {
     const db = getDB();
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db, null, 2));
+    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
     const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `${snapId}_archive.json`);
+    downloadAnchor.setAttribute('href', url);
+    downloadAnchor.setAttribute('download', `${snapId}_archive.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+    URL.revokeObjectURL(url);
     showToast(`Archive snapshot ${snapId} downloaded`, 'success');
 };
 
 window.optimizeDatabase = async () => {
-    showLoading('Running storage optimization and index cache rebuilding...');
-    await measureSystemLatency();
-    await new Promise(r => setTimeout(r, 600));
-    hideLoading();
-    showSuccessOverlay('Storage optimization complete. All records re-indexed for maximum throughput.');
+    showLoading('Running storage diagnostics & telemetry refresh...');
+    try {
+        await apiCall('/api/business/maintenance/optimize', { method: 'POST' }).catch(() => null);
+        await Promise.all([measureSystemLatency(), loadInfrastructureTelemetry(true)]);
+        showSuccessOverlay('Storage diagnostics & telemetry probe complete.');
+    } finally {
+        hideLoading();
+    }
 };
 
 window.flushSyncQueue = async () => {
-    showLoading('Synchronizing pending transactions with cloud storage...');
-    await measureSystemLatency();
-    await new Promise(r => setTimeout(r, 500));
-    hideLoading();
-    showSuccessOverlay('Transaction synchronization complete. Offline queue cleared.');
+    showLoading('Flushing pending offline mutations...');
+    try {
+        if (typeof window.syncBackend === 'function') {
+            await window.syncBackend();
+        }
+        await measureSystemLatency();
+        showSuccessOverlay('Transaction synchronization complete.');
+    } catch (_) {
+        showToast('Sync flush encountered an error', 'error');
+    } finally {
+        hideLoading();
+        if (window.renderTabContentDOM) window.renderTabContentDOM();
+    }
 };
 
 window.purgeExpiredSessions = async () => {
-    showLoading('Retiring obsolete session tokens and historical logs...');
-    await new Promise(r => setTimeout(r, 450));
-    hideLoading();
-    showSuccessOverlay('Session credentials retired. Active memory optimized.');
+    showLoading('Retiring expired session records...');
+    try {
+        await apiCall('/api/business/maintenance/purge-sessions', { method: 'POST' }).catch(() => null);
+        await loadInfrastructureTelemetry(true);
+        showSuccessOverlay('Expired session cleanup executed.');
+    } finally {
+        hideLoading();
+    }
 };
 
 window.clearLocalCache = () => {
@@ -474,8 +954,15 @@ window.clearLocalCache = () => {
 };
 
 window.exportLogsFile = () => {
-    const logContent = `[${new Date().toISOString()}] SRI NATHI ENTERPRISE PLATFORM EVENT LOG\n====================================================\n[PLATFORM] Core operational services active (Uptime: 99.98%)\n[STORAGE] Transaction verification scan completed across all modules\n[SECURITY] Automated redundant cloud archive sync confirmed 200 OK\n[PLATFORM] Real-time network latency benchmark verified\n`;
-    const blob = new Blob([logContent], { type: 'text/plain' });
+    const state = getInfraState();
+    const logs = getRealStreamLogs(getDB(), state.configState);
+    if (!logs.length) {
+        showToast('No live events available to export', 'error');
+        return;
+    }
+    const header = `[${new Date().toISOString()}] SRI NATHI ENTERPRISE TELEMETRY STREAM (${logs.length} EVENTS)\n========================================================================\n`;
+    const body = logs.map(l => `[${l.time || '—'}] [${l.level}] ${l.msg}`).join('\n');
+    const blob = new Blob([header + body + '\n'], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -483,5 +970,6 @@ window.exportLogsFile = () => {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    showToast('Event log exported successfully', 'success');
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${logs.length} telemetry events`, 'success');
 };

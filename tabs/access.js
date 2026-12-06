@@ -1,11 +1,19 @@
 import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=14';
-import { getIcons, showToast, showLoading, hideLoading, showSuccessOverlay } from '../utils.js';
+import {
+    getIcons,
+    showToast,
+    showLoading,
+    hideLoading,
+    showSuccessOverlay,
+    renderEmptyState,
+    escapeHTML
+} from '../utils.js';
 
 export const renderAccessTab = () => {
     const db = getDB();
     const icons = getIcons();
     const rawEmployees = db.employees || [];
-    
+
     // Deduplicate employees by ID
     const uniqueEmployeesMap = new Map();
     rawEmployees.forEach(emp => {
@@ -15,6 +23,20 @@ export const renderAccessTab = () => {
         }
     });
     const employees = Array.from(uniqueEmployeesMap.values());
+
+    const staffSearch = (window.accessStaffSearch || '').trim().toLowerCase();
+    const filteredEmployees = staffSearch
+        ? employees.filter(emp => {
+            const empId = String(emp.id || emp.empId || '').toLowerCase();
+            const name = String(emp.name || '').toLowerCase();
+            const role = String(emp.role || '').toLowerCase();
+            return empId.includes(staffSearch) || name.includes(staffSearch) || role.includes(staffSearch);
+        })
+        : employees;
+
+    const boundCount = employees.filter(e => e.allowedDeviceId || e.allowed_device_id).length;
+    const lockedCount = employees.filter(e => e.isLocked || e.is_locked).length;
+    const activeCount = employees.length - lockedCount;
 
     // Matrix definitions
     const roles = ['Top Management', 'Branch Manager', 'Accountant', 'Cashier', 'Kitchen Staff'];
@@ -35,51 +57,87 @@ export const renderAccessTab = () => {
     };
 
     return `
-        <header class="settings-header-area">
-            <div class="settings-header-title">
-                <h2>User Roles & Access Permissions</h2>
-                <p>Role-based access matrix, terminal device bindings, and staff account lifecycle management.</p>
-            </div>
-            <div class="settings-header-actions">
-                <button class="btn btn-secondary" onclick="window.openAddStaffModal()">
-                    ${icons.plus} Add Staff Member
-                </button>
-                <button class="btn btn-primary" onclick="window.saveRbacMatrix()">
-                    ${icons.check} Save Permissions Matrix
-                </button>
-            </div>
-        </header>
-
-        <div class="settings-content-area">
-            <!-- Visual Permissions Matrix -->
-            <div class="settings-group" style="padding: 24px; margin-bottom: 24px;">
-                <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: 6px;">
-                    Role-Based Access Control (RBAC) Matrix
+        <div class="content-wrapper">
+            <div class="page-header-block">
+                <div class="page-title-text">
+                    <h1>User Roles &amp; Access Permissions</h1>
+                    <p>Role-based access matrix, terminal device bindings, and staff account lifecycle management.</p>
                 </div>
-                <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
-                    Control module accessibility per organizational role. Changes apply across all branch terminals upon synchronization.
-                </p>
+                <div class="page-header-actions">
+                    <button type="button" class="btn btn-secondary" onclick="window.openAddStaffModal()">
+                        ${icons.plus} Add Staff Member
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="window.saveRbacMatrix()">
+                        ${icons.check} Save Permissions Matrix
+                    </button>
+                </div>
+            </div>
 
-                <div style="overflow-x: auto;">
+            <!-- 4-Col Pembra Access KPI Stamp Strip -->
+            <div class="kpi-stamp-strip">
+                <div class="kpi-stamp-card">
+                    <div class="kpi-stamp-icon">${icons.users}</div>
+                    <div class="kpi-stamp-meta">
+                        <div class="kpi-stamp-val tabular-nums">${employees.length}</div>
+                        <div class="kpi-stamp-label">Authorized Personnel</div>
+                    </div>
+                </div>
+                <div class="kpi-stamp-card">
+                    <div class="kpi-stamp-icon" style="background: var(--success-bg); color: var(--success); border-color: var(--success-border);">${icons.shield}</div>
+                    <div class="kpi-stamp-meta">
+                        <div class="kpi-stamp-val tabular-nums" style="color: var(--success-text);">${activeCount}</div>
+                        <div class="kpi-stamp-label">Active Accounts</div>
+                    </div>
+                </div>
+                <div class="kpi-stamp-card">
+                    <div class="kpi-stamp-icon">${icons.lock}</div>
+                    <div class="kpi-stamp-meta">
+                        <div class="kpi-stamp-val tabular-nums">${boundCount}</div>
+                        <div class="kpi-stamp-label">Bound Terminal Devices</div>
+                    </div>
+                </div>
+                <div class="kpi-stamp-card">
+                    <div class="kpi-stamp-icon" style="background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border);">${icons.access}</div>
+                    <div class="kpi-stamp-meta">
+                        <div class="kpi-stamp-val tabular-nums" style="color: ${lockedCount > 0 ? 'var(--danger-text)' : 'var(--text-primary)'};">${lockedCount}</div>
+                        <div class="kpi-stamp-label">Locked Credentials</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Visual Permissions Matrix Bento Card -->
+            <div class="bento-card" style="margin-bottom: 24px;">
+                <div class="bento-card-header">
+                    <div>
+                        <h3>Role-Based Access Control (RBAC) Matrix</h3>
+                        <div class="bento-card-subtitle">
+                            Control module accessibility per organizational role. Changes apply across all branch terminals upon synchronization.
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="window.saveRbacMatrix()">
+                        ${icons.check} Save Matrix
+                    </button>
+                </div>
+                <div class="bento-card-body" style="padding: 0; overflow-x: auto;">
                     <table class="corp-table">
                         <thead>
                             <tr>
                                 <th>Organizational Role</th>
-                                ${modules.map(m => `<th style="text-align: center;">${m.label}</th>`).join('')}
+                                ${modules.map(m => `<th style="text-align: center;">${escapeHTML(m.label)}</th>`).join('')}
                             </tr>
                         </thead>
                         <tbody>
                             ${roles.map(role => `
                                 <tr>
-                                    <td style="font-weight: 600; color: #0f172a;">${role}</td>
+                                    <td style="font-weight: 600; color: var(--text-primary);">${escapeHTML(role)}</td>
                                     ${modules.map(m => {
                                         const allowed = matrix[role] ? matrix[role][m.key] : false;
                                         return `
                                             <td style="text-align: center;">
-                                                <input type="checkbox" style="width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer;" 
-                                                       ${allowed ? 'checked' : ''} 
+                                                <input type="checkbox" style="width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer;"
+                                                       ${allowed ? 'checked' : ''}
                                                        ${role === 'Top Management' ? 'disabled' : ''}
-                                                       onchange="window.updateMatrixCell('${role}', '${m.key}', this.checked)">
+                                                       onchange="window.updateMatrixCell('${escapeHTML(role)}', '${escapeHTML(m.key)}', this.checked)">
                                             </td>
                                         `;
                                     }).join('')}
@@ -90,91 +148,107 @@ export const renderAccessTab = () => {
                 </div>
             </div>
 
-            <!-- Staff Credentials & Terminal Binding Table -->
-            <div class="settings-group" style="padding: 0; overflow: hidden;">
-                <div style="padding: 20px 24px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+            <!-- Staff Credentials & Terminal Binding Bento Card -->
+            <div class="bento-card">
+                <div class="bento-card-header" style="flex-wrap: wrap;">
                     <div>
-                        <div style="font-size: 15px; font-weight: 700; color: #0f172a;">
-                            Authorized Staff & Terminal Device Bindings
+                        <h3>Authorized Staff &amp; Terminal Device Bindings</h3>
+                        <div class="bento-card-subtitle">
+                            Reset hardware terminal device bindings, lock or unlock credentials, or remove staff accounts.
                         </div>
-                        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">
-                            Reset hardware terminal locks, lock credentials, or delete staff records.
-                        </p>
                     </div>
-                    <span style="font-size: 12px; font-weight: 600; color: var(--text-muted); background: #f1f5f9; padding: 4px 10px; border-radius: 9999px;">
-                        ${employees.length} Personnel Accounts
-                    </span>
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <div style="position: relative; width: 220px;">
+                            <span style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); display: inline-flex; pointer-events: none;">${icons.search}</span>
+                            <input type="text" class="form-input" style="padding-left: 32px; padding-top: 6px; padding-bottom: 6px; font-size: 12.5px;" placeholder="Search staff or ID..." value="${escapeHTML(window.accessStaffSearch || '')}" oninput="window.setAccessStaffSearch(this.value)">
+                        </div>
+                        <span class="status-badge tabular-nums" style="background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border);">
+                            ${filteredEmployees.length} of ${employees.length} Accounts
+                        </span>
+                    </div>
                 </div>
 
-                <table class="corp-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 48px;"></th>
-                            <th>Employee ID</th>
-                            <th>Full Name</th>
-                            <th>Role</th>
-                            <th>Branch Location</th>
-                            <th>Terminal Binding</th>
-                            <th>Account Status</th>
-                            <th style="text-align: right;">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${employees.length === 0 ? `
+                <div class="bento-card-body" style="padding: 0; overflow-x: auto;">
+                    <table class="corp-table">
+                        <thead>
                             <tr>
-                                <td colspan="8" style="text-align: center; padding: 32px; color: var(--text-muted);">
-                                    No staff accounts configured. Click "Add Staff Member" to register personnel.
-                                </td>
+                                <th style="width: 48px;"></th>
+                                <th>Employee ID</th>
+                                <th>Full Name</th>
+                                <th>Role</th>
+                                <th>Branch Location</th>
+                                <th>Terminal Binding</th>
+                                <th>Account Status</th>
+                                <th style="text-align: right;">Actions</th>
                             </tr>
-                        ` : employees.map(emp => {
-                            const empId = emp.id || emp.empId;
-                            const isLocked = emp.isLocked || emp.is_locked;
-                            const boundDeviceId = emp.allowedDeviceId || emp.allowed_device_id;
-                            return `
+                        </thead>
+                        <tbody>
+                            ${filteredEmployees.length === 0 ? `
                                 <tr>
-                                    <td>
-                                        <div class="monogram-badge badge-purple" style="font-size: 11px;">
-                                            ${(emp.name || 'EM').substring(0, 2).toUpperCase()}
-                                        </div>
-                                    </td>
-                                    <td style="font-family: monospace; font-weight: 600;">${empId}</td>
-                                    <td style="font-weight: 600; color: #0f172a;">${emp.name}</td>
-                                    <td><span style="background: #f1f5f9; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500;">${emp.role}</span></td>
-                                    <td style="color: #64748b;">${emp.assignedUnitId || emp.assigned_unit_id || 'All Locations'}</td>
-                                    <td>
-                                        ${boundDeviceId ? `
-                                            <span class="status-badge badge-blue">
-                                                ${icons.lock} Bound: ${boundDeviceId.substring(0, 10)}...
-                                            </span>
-                                        ` : `
-                                            <span class="status-badge" style="background: #f1f5f9; color: #64748b;">
-                                                ${icons.unlock} Unbound
-                                            </span>
-                                        `}
-                                    </td>
-                                    <td>
-                                        <span class="status-badge ${isLocked ? 'badge-danger' : 'badge-active'}">
-                                            ${isLocked ? 'Locked' : 'Active'}
-                                        </span>
-                                    </td>
-                                    <td style="text-align: right; white-space: nowrap;">
-                                        ${boundDeviceId ? `
-                                            <button class="btn btn-sm btn-secondary" onclick="window.resetStaffDevice('${empId}')" title="Unbind hardware device">
-                                                Reset Device
-                                            </button>
-                                        ` : ''}
-                                        <button class="btn btn-sm btn-secondary" style="color: ${isLocked ? '#16a34a' : 'var(--text-secondary)'}; margin-left: 4px;" onclick="window.toggleStaffLock('${empId}', ${!isLocked})">
-                                            ${isLocked ? 'Unlock' : 'Lock'}
-                                        </button>
-                                        <button class="btn btn-sm btn-secondary" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); margin-left: 6px;" onclick="window.deleteStaffUser('${empId}', '${emp.name ? emp.name.replace(/'/g, "\\'") : empId}')" title="Delete staff account">
-                                            ${icons.trash} Delete
-                                        </button>
+                                    <td colspan="8" style="padding: 24px;">
+                                        ${renderEmptyState(
+                                            employees.length === 0 ? 'No staff accounts configured' : 'No staff match your search',
+                                            employees.length === 0
+                                                ? 'Register personnel accounts to issue POS credentials and bind hardware terminals.'
+                                                : 'Try clearing the staff search input.',
+                                            `<button type="button" class="btn btn-sm btn-primary" onclick="window.openAddStaffModal()">${icons.plus} Add Staff Member</button>`
+                                        )}
                                     </td>
                                 </tr>
-                            `;
-                        }).join('')}
-                    </tbody>
-                </table>
+                            ` : filteredEmployees.map(emp => {
+                                const empId = emp.id || emp.empId || '';
+                                const safeEmpId = escapeHTML(empId);
+                                const safeEmpName = escapeHTML(emp.name || empId);
+                                const isLocked = Boolean(emp.isLocked || emp.is_locked);
+                                const boundDeviceId = emp.allowedDeviceId || emp.allowed_device_id;
+                                return `
+                                    <tr>
+                                        <td>
+                                            <div class="monogram-badge badge-purple" style="font-size: 11px;">
+                                                ${escapeHTML((emp.name || 'EM').substring(0, 2).toUpperCase())}
+                                            </div>
+                                        </td>
+                                        <td class="code-mono" style="font-family: monospace; font-weight: 600; color: var(--text-primary);">${safeEmpId}</td>
+                                        <td style="font-weight: 600; color: var(--text-primary);">${safeEmpName}</td>
+                                        <td>
+                                            <span style="background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500;">
+                                                ${escapeHTML(emp.role || 'Staff')}
+                                            </span>
+                                        </td>
+                                        <td style="color: var(--text-muted);">${escapeHTML(emp.assignedUnitId || emp.assigned_unit_id || 'All Locations')}</td>
+                                        <td>
+                                            ${boundDeviceId ? `
+                                                <span class="status-badge" style="background: rgba(37, 99, 235, 0.12); color: #3b82f6; border: 1px solid rgba(37, 99, 235, 0.28);">
+                                                    ${icons.lock} Bound: ${escapeHTML(String(boundDeviceId).substring(0, 10))}...
+                                                </span>
+                                            ` : `
+                                                <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
+                                                    ${icons.unlock} Unbound
+                                                </span>
+                                            `}
+                                        </td>
+                                        <td>
+                                            <span class="status-badge ${isLocked ? 'badge-danger' : 'badge-active'}">
+                                                ${isLocked ? 'Locked' : 'Active'}
+                                            </span>
+                                        </td>
+                                        <td style="text-align: right; white-space: nowrap;">
+                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.resetStaffDevice('${safeEmpId}')" title="Unbind hardware terminal device">
+                                                ${icons.refresh} Reset Device Binding
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-secondary" style="color: ${isLocked ? 'var(--success-text)' : 'var(--warning-text)'}; margin-left: 4px;" onclick="window.toggleStaffLock('${safeEmpId}', ${!isLocked})">
+                                                ${isLocked ? `${icons.unlock} Unlock` : `${icons.lock} Lock`}
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-secondary" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); margin-left: 6px;" onclick="window.deleteStaffUser('${safeEmpId}', '${escapeHTML(String(emp.name || empId).replace(/'/g, "\\'"))}')" title="Delete staff account">
+                                                ${icons.trash} Delete
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     `;
@@ -183,6 +257,11 @@ export const renderAccessTab = () => {
 // ==========================================
 // CONTROLLERS
 // ==========================================
+window.setAccessStaffSearch = (val) => {
+    window.accessStaffSearch = val || '';
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
+};
+
 window.updateMatrixCell = (role, modKey, val) => {
     window.rbacMatrix = window.rbacMatrix || {};
     window.rbacMatrix[role] = window.rbacMatrix[role] || {};
@@ -200,7 +279,7 @@ window.saveRbacMatrix = async () => {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify(window.rbacMatrix)
+            body: JSON.stringify({ config: window.rbacMatrix })
         });
         const data = await res.json();
         if (res.ok && data.status === 'success') {
@@ -226,14 +305,12 @@ window.deleteStaffUser = async (empId, empName) => {
         const emp = (db.employees || []).find(e => (e.id === empId || e.empId === empId));
         const unitId = emp ? (emp.assignedUnitId || emp.assigned_unit_id || 'unit-1') : 'unit-1';
 
-        // 1. Delete from PostgreSQL backend via API
         try {
             await SecureAPIConnector.delete('employees', empId, unitId);
         } catch (apiErr) {
             console.warn('API delete warning:', apiErr);
         }
 
-        // 2. Remove from Local Database state
         db.employees = (db.employees || []).filter(e => (e.id !== empId && e.empId !== empId));
         await saveDB(db);
 
@@ -249,7 +326,7 @@ window.deleteStaffUser = async (empId, empName) => {
 };
 
 window.resetStaffDevice = async (empId) => {
-    if (!confirm('Unbind this hardware device? The employee can bind their new terminal on next login.')) return;
+    if (!confirm(`Unbind hardware device for employee "${empId}"? They will be able to bind a new terminal on next login.`)) return;
     showLoading('Resetting device binding...');
     const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
 
@@ -260,7 +337,7 @@ window.resetStaffDevice = async (empId) => {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify({ empId })
+            body: JSON.stringify({ employee_id: empId })
         });
         const data = await res.json();
         if (res.ok && data.status === 'success') {
@@ -283,6 +360,9 @@ window.resetStaffDevice = async (empId) => {
 };
 
 window.toggleStaffLock = async (empId, newLockStatus) => {
+    const actionLabel = newLockStatus ? 'lock' : 'unlock';
+    if (!confirm(`Are you sure you want to ${actionLabel} account "${empId}"?`)) return;
+
     showLoading(`${newLockStatus ? 'Locking' : 'Unlocking'} user account...`);
     const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
 
@@ -293,7 +373,7 @@ window.toggleStaffLock = async (empId, newLockStatus) => {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify({ empId, isLocked: newLockStatus })
+            body: JSON.stringify({ employee_id: empId, lock: Boolean(newLockStatus) })
         });
         const data = await res.json();
         if (res.ok && data.status === 'success') {
@@ -331,7 +411,7 @@ window.openAddStaffModal = () => {
         <div class="modal-card" onclick="event.stopPropagation()">
             <div class="modal-header">
                 <h3>Add Staff Member</h3>
-                <button class="close-btn" onclick="window.closeModal()" title="Close dialog">
+                <button type="button" class="close-btn" onclick="window.closeModal()" title="Close dialog">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
@@ -364,14 +444,14 @@ window.openAddStaffModal = () => {
                     <div class="form-group">
                         <label class="form-label">Assigned Location *</label>
                         <select id="staff-modal-unit" class="form-select">
-                            ${units.map(u => `<option value="${u.id}">${u.name}</option>`).join('')}
+                            ${units.map(u => `<option value="${escapeHTML(u.id)}">${escapeHTML(u.name)}</option>`).join('')}
                         </select>
                     </div>
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Employee ID *</label>
-                        <input type="text" id="staff-modal-id" class="form-input" value="sn-${Date.now().toString().slice(-4)}" placeholder="e.g. sn-101">
+                        <input type="text" id="staff-modal-id" class="form-input code-mono" value="sn-${Date.now().toString().slice(-4)}" placeholder="e.g. sn-101">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Login Password / PIN *</label>
@@ -379,8 +459,8 @@ window.openAddStaffModal = () => {
                     </div>
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px;">
-                    <button class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
-                    <button class="btn btn-primary" onclick="window.saveNewStaff()">Create Account</button>
+                    <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="window.saveNewStaff()">Create Account</button>
                 </div>
             </div>
         </div>

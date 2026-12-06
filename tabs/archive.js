@@ -1,52 +1,71 @@
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=14';
-import { getIcons, showToast, showLoading, hideLoading } from '../utils.js';
+import { SecureAPIConnector } from '/shared/db.js?v=14';
+import {
+    getIcons,
+    showToast,
+    showLoading,
+    hideLoading,
+    renderEmptyState,
+    escapeHTML,
+    formatDateTime
+} from '../utils.js';
 
 export const renderArchiveTab = () => {
+    const icons = getIcons();
     // Run initialization async in background
     setTimeout(window.loadArchiveData, 100);
 
     return `
-        <div class="content-wrapper" style="padding: 24px; max-width: 1200px; margin: 0 auto;">
-            <div class="page-header-block" style="margin-bottom: 24px;">
+        <div class="content-wrapper">
+            <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Data Archive / Recycle Bin</h1>
-                    <p>View soft-deleted records here. You can either restore them or permanently hard-delete them.</p>
+                    <p>View soft-deleted records across enterprise modules. Restore records to active state or permanently purge them.</p>
+                </div>
+                <div class="page-header-actions">
+                    <button type="button" onclick="window.loadArchiveData()" class="btn btn-secondary">
+                        ${icons.refresh} Refresh Archive
+                    </button>
                 </div>
             </div>
 
-            <div style="display: flex; gap: 16px; margin-bottom: 24px; align-items: center; background: white; padding: 16px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                <label style="font-weight: 600; font-size: 14px; color: #1e293b;">Select Module:</label>
-                <select id="archive-module-select" onchange="window.loadArchiveData()" style="padding: 10px 16px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; min-width: 250px; background: #f8fafc; cursor: pointer; outline: none;">
-                    <option value="items">Menu Items & Products</option>
-                    <option value="infrastructure">Infrastructure & Devices</option>
-                    <option value="employees">Employees & Staff</option>
-                    <option value="branches">Branches & Units</option>
-                    <option value="categories">Categories</option>
-                </select>
-                <button onclick="window.loadArchiveData()" class="btn btn-secondary" style="margin-left: auto;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 2v6h6"/></svg>
-                    Refresh Data
-                </button>
+            <div class="filter-bar">
+                <div class="filter-bar-left">
+                    <label for="archive-module-select" style="font-weight: 600; font-size: 13px; color: var(--text-secondary);">Select Module:</label>
+                    <select id="archive-module-select" class="form-select" onchange="window.loadArchiveData()" style="width: auto; min-width: 240px; padding: 7px 12px; font-size: 13px;">
+                        <option value="items">Menu Items &amp; Products</option>
+                        <option value="infrastructure">Infrastructure &amp; Devices</option>
+                        <option value="employees">Employees &amp; Staff</option>
+                        <option value="branches">Branches &amp; Units</option>
+                        <option value="categories">Categories</option>
+                    </select>
+                </div>
+                <div class="filter-bar-right">
+                    <span id="archive-count-badge" class="status-badge tabular-nums" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
+                        Loading...
+                    </span>
+                </div>
             </div>
 
-            <div style="background: white; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
-                <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
-                    <thead style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
-                        <tr>
-                            <th style="padding: 16px; font-weight: 600; color: #475569;">Record ID</th>
-                            <th style="padding: 16px; font-weight: 600; color: #475569;">Name / Title</th>
-                            <th style="padding: 16px; font-weight: 600; color: #475569;">Deleted At</th>
-                            <th style="padding: 16px; font-weight: 600; color: #475569; text-align: right;">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="archive-table-body">
-                        <tr>
-                            <td colspan="4" style="padding: 40px; text-align: center; color: #94a3b8; font-style: italic;">
-                                Loading archived records...
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+            <div class="bento-card">
+                <div style="overflow-x: auto;">
+                    <table class="corp-table">
+                        <thead>
+                            <tr>
+                                <th>Record ID</th>
+                                <th>Name / Title</th>
+                                <th>Deleted At</th>
+                                <th style="text-align: right;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="archive-table-body">
+                            <tr>
+                                <td colspan="4" style="padding: 40px; text-align: center; color: var(--text-muted);">
+                                    Loading archived records...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     `;
@@ -55,33 +74,50 @@ export const renderArchiveTab = () => {
 window.loadArchiveData = async () => {
     const select = document.getElementById('archive-module-select');
     const tbody = document.getElementById('archive-table-body');
+    const countBadge = document.getElementById('archive-count-badge');
     if (!select || !tbody) return;
 
     const key = select.value;
-    tbody.innerHTML = '<tr><td colspan="4" style="padding: 40px; text-align: center; color: #94a3b8;">Loading archive...</td></tr>';
-    
+    tbody.innerHTML = '<tr><td colspan="4" style="padding: 40px; text-align: center; color: var(--text-muted);">Loading archive...</td></tr>';
+    if (countBadge) countBadge.textContent = 'Loading...';
+
     try {
         const data = await SecureAPIConnector.fetchArchivedData(key, 'unit-1');
-        if (!data || data.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" style="padding: 40px; text-align: center; color: #94a3b8; font-weight: 500;">No soft-deleted records found for this module.</td></tr>';
+        const records = Array.isArray(data) ? data : [];
+        if (countBadge) countBadge.textContent = `${records.length} Archived Record${records.length === 1 ? '' : 's'}`;
+
+        if (records.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="4" style="padding: 24px;">
+                        ${renderEmptyState(
+                            'Recycle bin is empty',
+                            'No soft-deleted records were found for this module.',
+                            `<button type="button" class="btn btn-sm btn-secondary" onclick="window.loadArchiveData()">Refresh</button>`
+                        )}
+                    </td>
+                </tr>
+            `;
             return;
         }
-        
-        tbody.innerHTML = data.map(item => {
+
+        tbody.innerHTML = records.map(item => {
             const id = item.id || item.code || '-';
+            const safeId = escapeHTML(id);
+            const safeKey = escapeHTML(key);
             const name = item.name || item.title || item.ip_address || item.mac_address || 'Unnamed Record';
-            const deletedAt = item.deleted_at ? new Date(item.deleted_at).toLocaleString() : 'Unknown Time';
-            
+            const deletedAt = item.deleted_at ? formatDateTime(item.deleted_at) : 'Unknown Time';
+
             return `
-                <tr style="border-bottom: 1px solid #f1f5f9; transition: background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
-                    <td style="padding: 16px; font-family: monospace; color: #64748b; font-weight: 600;">${id}</td>
-                    <td style="padding: 16px; font-weight: 500; color: #0f172a;">${name}</td>
-                    <td style="padding: 16px; color: #ef4444; font-size: 13px; font-weight: 500;">${deletedAt}</td>
-                    <td style="padding: 16px; text-align: right;">
-                        <button onclick="window.restoreArchiveRecord('${key}', '${id}')" style="padding: 6px 14px; background: #ecfdf5; color: #10b981; border: 1px solid #a7f3d0; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; margin-right: 8px; transition: all 0.2s;">
+                <tr>
+                    <td class="code-mono" style="font-family: monospace; color: var(--text-muted); font-weight: 600;">${safeId}</td>
+                    <td style="font-weight: 600; color: var(--text-primary);">${escapeHTML(name)}</td>
+                    <td style="color: var(--danger-text); font-size: 12.5px; font-weight: 500;">${escapeHTML(deletedAt)}</td>
+                    <td style="text-align: right; white-space: nowrap;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.restoreArchiveRecord('${safeKey}', '${safeId}')" style="background: var(--success-bg); color: var(--success-text); border-color: var(--success-border); margin-right: 6px;">
                             Restore
                         </button>
-                        <button onclick="window.hardDeleteArchiveRecord('${key}', '${id}')" style="padding: 6px 14px; background: #fef2f2; color: #ef4444; border: 1px solid #fecaca; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.2s;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.hardDeleteArchiveRecord('${safeKey}', '${safeId}')" style="background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border);">
                             Hard Delete
                         </button>
                     </td>
@@ -90,7 +126,18 @@ window.loadArchiveData = async () => {
         }).join('');
     } catch (e) {
         console.error(e);
-        tbody.innerHTML = '<tr><td colspan="4" style="padding: 40px; text-align: center; color: #ef4444; font-weight: 600;">Error loading archived data.</td></tr>';
+        if (countBadge) countBadge.textContent = 'Error';
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" style="padding: 24px;">
+                    ${renderEmptyState(
+                        'Unable to load archived data',
+                        'An error occurred while fetching soft-deleted records from the server.',
+                        `<button type="button" class="btn btn-sm btn-primary" onclick="window.loadArchiveData()">Retry</button>`
+                    )}
+                </td>
+            </tr>
+        `;
     }
 };
 
@@ -114,7 +161,7 @@ window.restoreArchiveRecord = async (key, id) => {
 };
 
 window.hardDeleteArchiveRecord = async (key, id) => {
-    if (!confirm('WARNING: Hard deleting this record is completely irreversible! It will be permanently removed from the database.\\n\\nAre you absolutely sure you want to proceed?')) return;
+    if (!confirm('WARNING: Hard deleting this record is completely irreversible! It will be permanently removed from the database.\n\nAre you absolutely sure you want to proceed?')) return;
     showLoading('Permanently deleting record...');
     try {
         const res = await SecureAPIConnector.hardDelete(key, id, 'unit-1');
