@@ -2659,3 +2659,211 @@ input:checked + .toggle-slider:before {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================
+   SESSIONS & LOGINS TELEMETRY WORKSPACE
+   ========================================== */
+.portal-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.portal-badge-gold {
+  background: var(--accent-light);
+  color: var(--accent);
+  border-color: var(--gold-border);
+}
+
+.portal-badge-emerald {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border-color: var(--success-border);
+}
+
+.portal-badge-blue {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.portal-badge-purple {
+  background: rgba(126, 34, 206, 0.12);
+  color: #7e22ce;
+  border-color: rgba(126, 34, 206, 0.28);
+}
+
+.portal-badge-slate {
+  background: var(--bg-surface-secondary);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .portal-badge-blue {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.3);
+}
+
+[data-theme="dark"] .portal-badge-purple {
+  color: #c084fc;
+  border-color: rgba(192, 132, 252, 0.3);
+}
+
+.zone-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  background: var(--bg-surface-secondary);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.zone-badge.zone-lan {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border-color: var(--success-border);
+}
+
+.zone-badge.zone-vpn {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+[data-theme="dark"] .zone-badge.zone-vpn {
+  color: #60a5fa;
+}
+
+.zone-badge.zone-public {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: var(--warning-border);
+}
+
+.session-location-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+}
+
+.session-location-text {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.geo-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-surface-secondary);
+  color: var(--text-muted);
+}
+
+.geo-source-pill.geo-source-gps {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border-color: var(--success-border);
+}
+
+.geo-source-pill.geo-source-lan {
+  background: var(--accent-light);
+  color: var(--accent);
+  border-color: var(--gold-border);
+}
+
+.geo-source-pill.geo-source-ip {
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  border-color: rgba(37, 99, 235, 0.25);
+}
+
+[data-theme="dark"] .geo-source-pill.geo-source-ip {
+  color: #60a5fa;
+}
+
+.this-session-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--accent-light);
+  color: var(--accent);
+  border: 1px solid var(--gold-border);
+  white-space: nowrap;
+}
+
+.session-row-current td {
+  background: rgba(217, 119, 6, 0.035);
+}
+
+.session-user-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.14s ease;
+}
+
+.session-user-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.session-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.session-dot.online {
+  background: var(--success);
+  box-shadow: 0 0 0 2px var(--success-bg);
+}
+
+.session-dot.offline {
+  background: var(--text-muted);
+  opacity: 0.65;
+}
+
+button.system-pulse-pill {
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+button.system-pulse-pill:hover {
+  border-color: var(--accent);
+  background: var(--accent-light);
+  color: var(--accent);
+  transform: translateY(-1px);
+}

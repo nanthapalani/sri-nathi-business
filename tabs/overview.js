@@ -593,6 +593,11 @@ export const renderOverviewTab = () => {
     const failedWhCount = Number(alerts.failedWebhooks || 0);
 
     const posture = configState?.posture || null;
+    const cachedSessionsSummary = window._sessionsTelemetryCache?.data?.summary;
+    const activeSessionsCount = cachedSessionsSummary?.currently_online_sessions ?? posture?.active_sessions ?? null;
+    const activeSessionsBadgeText = activeSessionsCount !== null
+        ? `${Number(activeSessionsCount)} Active Session${Number(activeSessionsCount) === 1 ? '' : 's'}`
+        : 'Sessions & Logins';
     const postureLabel = posture
         ? `DB ${posture.db_latency_ms ?? '-'}ms · ${posture.online_registers ?? 0}/${posture.total_registers ?? 0} Registers`
         : (overviewState.configNotice ? 'Sales Telemetry Active' : 'Telemetry Sync');
@@ -622,6 +627,10 @@ export const renderOverviewTab = () => {
                         <span class="pulse-indicator"></span>
                         <span class="tabular-nums">${escapeHTML(postureLabel)}</span>
                     </span>
+                    <button type="button" class="system-pulse-pill" onclick="window.navigateTab('sessions')" title="View currently logged-in users, client IPs, and location telemetry">
+                        <span class="pulse-indicator"></span>
+                        <span class="tabular-nums">${escapeHTML(activeSessionsBadgeText)}</span>
+                    </button>
                     <button type="button" class="btn btn-secondary" onclick="window.refreshOverviewTelemetry(true)" ${overviewState.loading ? 'disabled' : ''}>
                         ${icons.refresh} ${overviewState.loading ? 'Refreshing...' : 'Refresh'}
                     </button>
@@ -665,7 +674,15 @@ export const renderOverviewTab = () => {
                     </div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val">${isInitialLoad ? '—' : `${lockedCount} / ${failedWhCount}`}</div>
-                        <div class="kpi-stamp-label">Locked Staff / Failed Webhooks</div>
+                        <div class="kpi-stamp-label">
+                            Locked Staff / Failed Webhooks
+                            <button type="button"
+                                    onclick="window.navigateTab('sessions')"
+                                    style="border: none; background: transparent; padding: 0; margin-left: 6px; font-family: inherit; font-size: 11.5px; font-weight: 600; color: var(--accent); cursor: pointer;"
+                                    title="Open Sessions & Logins workspace">
+                                ${escapeHTML(activeSessionsBadgeText)} &rarr;
+                            </button>
+                        </div>
                     </div>
                 </div>
 

@@ -1,6 +1,8 @@
 import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=14';
 import {
+    API_BASE,
     getIcons,
+    formatDateTime,
     showToast,
     showLoading,
     hideLoading,
@@ -9,10 +11,105 @@ import {
     escapeHTML
 } from '../utils.js';
 
+const accessSessionState = {
+    fetching: false,
+    lastAttemptAt: 0
+};
+
+const ensureAccessSessionsTelemetry = () => {
+    const cache = window._sessionsTelemetryCache;
+    const now = Date.now();
+    if (cache?.data && (now - Number(cache.fetchedAt || 0)) < 30000) {
+        return;
+    }
+    if (accessSessionState.fetching || (now - accessSessionState.lastAttemptAt) < 15000) {
+        return;
+    }
+    accessSessionState.fetching = true;
+    accessSessionState.lastAttemptAt = now;
+
+    const url = `${API_BASE}/api/business/sessions`;
+    const token =
+        (typeof window.SecureStorage !== 'undefined' && window.SecureStorage?.getItem
+            ? window.SecureStorage.getItem('sri_nathi_jwt_token')
+            : null) ||
+        localStorage.getItem('sri_nathi_jwt_token') ||
+        localStorage.getItem('sri_nathi_token') ||
+        sessionStorage.getItem('sri_nathi_jwt_token') ||
+        sessionStorage.getItem('sri_nathi_session_token') ||
+        '';
+    const headers = SecureAPIConnector?.getHeaders
+        ? SecureAPIConnector.getHeaders('GET', url)
+        : { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
+    if (!headers['Authorization'] && token) {
+        headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    fetch(url, { headers, cache: 'no-store' })
+        .then(async (res) => {
+            if (!res || !res.ok) return null;
+            const json = await res.json().catch(() => null);
+            if (!json) return null;
+            const data = (json.data && typeof json.data === 'object' && !Array.isArray(json.data)) ? json.data : json;
+            window._sessionsTelemetryCache = { data, fetchedAt: Date.now() };
+            if (window.currentTab === 'access' && window.renderTabContentDOM) {
+                window.renderTabContentDOM();
+            }
+            return data;
+        })
+        .catch(() => null)
+        .finally(() => {
+            accessSessionState.fetching = false;
+        });
+};
+
+const buildEmployeeSessionLookup = () => {
+    const cacheData = window._sessionsTelemetryCache?.data;
+    const map = new Map();
+    if (!cacheData) return map;
+
+    const directory = Array.isArray(cacheData.user_directory_logins) ? cacheData.user_directory_logins : [];
+    const active = Array.isArray(cacheData.active_sessions) ? cacheData.active_sessions : [];
+
+    directory.forEach((u) => {
+        const eid = String(u.employee_id || u.id || '').trim();
+        if (!eid) return;
+        map.set(eid.toLowerCase(), {
+            isOnline: Boolean(u.is_online || Number(u.active_session_count || 0) > 0),
+            activeCount: Number(u.active_session_count || 0),
+            lastLoginAt: u.last_login_at || null,
+            lastIp: u.last_login_ip || null,
+            lastLocation: u.last_login_location || null,
+            lastPortal: u.last_login_portal || null
+        });
+    });
+
+    active.forEach((s) => {
+        const eid = String(s.employee_id || '').trim();
+        if (!eid) return;
+        const key = eid.toLowerCase();
+        const prev = map.get(key) || { isOnline: false, activeCount: 0, lastLoginAt: null, lastIp: null, lastLocation: null, lastPortal: null };
+        map.set(key, {
+            isOnline: true,
+            activeCount: Math.max(1, prev.activeCount),
+            lastLoginAt: prev.lastLoginAt || s.logged_in_at || s.last_seen_at || null,
+            lastIp: prev.lastIp || s.ip_address || null,
+            lastLocation: prev.lastLocation || s.location_label || null,
+            lastPortal: prev.lastPortal || s.target_portal || null
+        });
+    });
+
+    return map;
+};
+
 export const renderAccessTab = () => {
     const db = getDB();
     const icons = getIcons();
     const rawEmployees = db.employees || [];
+
+    ensureAccessSessionsTelemetry();
+    const sessionLookup = buildEmployeeSessionLookup();
+    const hasSessionData = Boolean(window._sessionsTelemetryCache?.data);
 
     // Deduplicate employees by ID
     const uniqueEmployeesMap = new Map();
@@ -64,6 +161,9 @@ export const renderAccessTab = () => {
                     <p>Role-based access matrix, terminal device bindings, and staff account lifecycle management.</p>
                 </div>
                 <div class="page-header-actions">
+                    <button type="button" class="btn btn-secondary" onclick="window.navigateTab('sessions')">
+                        ${icons.activity} Sessions &amp; Logins
+                    </button>
                     <button type="button" class="btn btn-secondary" onclick="window.openAddStaffModal()">
                         ${icons.plus} Add Staff Member
                     </button>
@@ -177,6 +277,9 @@ export const renderAccessTab = () => {
                                 <th>Full Name</th>
                                 <th>Role</th>
                                 <th>Branch Location</th>
+                                <th>Session Status</th>
+                                <th>Last Logged In</th>
+                                <th>Last IP / Location</th>
                                 <th>Terminal Binding</th>
                                 <th>Account Status</th>
                                 <th style="text-align: right;">Actions</th>
@@ -185,7 +288,7 @@ export const renderAccessTab = () => {
                         <tbody>
                             ${filteredEmployees.length === 0 ? `
                                 <tr>
-                                    <td colspan="8" style="padding: 24px;">
+                                    <td colspan="11" style="padding: 24px;">
                                         ${renderEmptyState(
                                             employees.length === 0 ? 'No staff accounts configured' : 'No staff match your search',
                                             employees.length === 0
@@ -201,6 +304,11 @@ export const renderAccessTab = () => {
                                 const safeEmpName = escapeHTML(emp.name || empId);
                                 const isLocked = Boolean(emp.isLocked || emp.is_locked);
                                 const boundDeviceId = emp.allowedDeviceId || emp.allowed_device_id;
+                                const sessInfo = sessionLookup.get(String(empId).trim().toLowerCase());
+                                const isOnline = Boolean(sessInfo?.isOnline);
+                                const lastLoginRaw = sessInfo?.lastLoginAt || emp.last_login_at || emp.lastLoginAt || null;
+                                const lastIp = sessInfo?.lastIp || emp.last_login_ip || emp.lastLoginIp || '';
+                                const lastLoc = sessInfo?.lastLocation || emp.last_login_location || emp.lastLoginLocation || '';
                                 return `
                                     <tr>
                                         <td>
@@ -216,6 +324,30 @@ export const renderAccessTab = () => {
                                             </span>
                                         </td>
                                         <td style="color: var(--text-muted);">${escapeHTML(emp.assignedUnitId || emp.assigned_unit_id || 'All Locations')}</td>
+                                        <td>
+                                            ${!hasSessionData && !sessInfo ? `
+                                                <span style="font-size: 12px; color: var(--text-muted);">—</span>
+                                            ` : isOnline ? `
+                                                <span class="status-badge badge-active" style="cursor: pointer;" onclick="window.navigateTab('sessions')" title="View live session">
+                                                    <span class="session-dot online"></span> Online
+                                                </span>
+                                            ` : `
+                                                <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
+                                                    <span class="session-dot offline"></span> Offline
+                                                </span>
+                                            `}
+                                        </td>
+                                        <td class="tabular-nums" style="font-size: 12px; color: ${lastLoginRaw ? 'var(--text-secondary)' : 'var(--text-muted)'}; white-space: nowrap;">
+                                            ${lastLoginRaw ? escapeHTML(formatDateTime(lastLoginRaw)) : (hasSessionData ? 'Never' : '—')}
+                                        </td>
+                                        <td style="font-size: 12px;">
+                                            ${lastIp || lastLoc ? `
+                                                <div style="display: flex; flex-direction: column; gap: 2px;">
+                                                    ${lastIp ? `<code class="code-mono" style="font-size: 11.5px; font-weight: 600; color: var(--text-primary);">${escapeHTML(lastIp)}</code>` : ''}
+                                                    ${lastLoc ? `<span style="font-size: 11px; color: var(--text-muted);">${escapeHTML(lastLoc)}</span>` : ''}
+                                                </div>
+                                            ` : `<span style="color: var(--text-muted);">—</span>`}
+                                        </td>
                                         <td>
                                             ${boundDeviceId ? `
                                                 <span class="status-badge" style="background: rgba(37, 99, 235, 0.12); color: #3b82f6; border: 1px solid rgba(37, 99, 235, 0.28);">

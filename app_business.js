@@ -16,18 +16,19 @@ import { initAuth } from './auth.js';
 import { initSync, syncBackend } from './sync.js';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=31';
-import { renderReportsTab } from './tabs/reports.js?v=31';
-import { renderPosTab } from './tabs/pos.js?v=31';
-import { renderBranchesTab } from './tabs/branches.js?v=31';
-import { renderBillingRulesTab } from './tabs/billing_rules.js?v=31';
-import { renderDataStudioTab } from './tabs/data_studio.js?v=31';
-import { renderAccessTab } from './tabs/access.js?v=31';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=31';
-import { renderBrandingTab } from './tabs/branding.js?v=31';
-import { renderActivityTab } from './tabs/activity.js?v=31';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=31';
-import { renderArchiveTab } from './tabs/archive.js?v=31';
+import { renderOverviewTab } from './tabs/overview.js?v=32';
+import { renderReportsTab } from './tabs/reports.js?v=32';
+import { renderPosTab } from './tabs/pos.js?v=32';
+import { renderBranchesTab } from './tabs/branches.js?v=32';
+import { renderBillingRulesTab } from './tabs/billing_rules.js?v=32';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=32';
+import { renderAccessTab } from './tabs/access.js?v=32';
+import { renderSessionsTab } from './tabs/sessions.js?v=32';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=32';
+import { renderBrandingTab } from './tabs/branding.js?v=32';
+import { renderActivityTab } from './tabs/activity.js?v=32';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=32';
+import { renderArchiveTab } from './tabs/archive.js?v=32';
 
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE
@@ -149,6 +150,7 @@ const tabTitles = {
     billing_rules: 'Tax & Invoicing Policies',
     data_studio: 'Master Data Explorer',
     access: 'User Roles & Access Permissions',
+    sessions: 'Sessions & Logins Telemetry',
     integrations: 'Connected Services & Payment Gateways',
     branding: 'Corporate Brand & Legal Profile',
     activity: 'System Audit & Activity Trail',
@@ -186,6 +188,8 @@ const refreshActiveTelemetryTab = () => {
         window.refreshOverviewTelemetry(true);
     } else if (window.currentTab === 'reports' && window.refreshReportsStudio) {
         window.refreshReportsStudio(true);
+    } else if (window.currentTab === 'sessions' && window.fetchSessionsTelemetry) {
+        window.fetchSessionsTelemetry(true);
     }
 };
 
@@ -456,6 +460,7 @@ const renderTabContent = () => {
         case 'billing_rules': return renderBillingRulesTab();
         case 'data_studio': return renderDataStudioTab();
         case 'access': return renderAccessTab();
+        case 'sessions': return renderSessionsTab();
         case 'integrations': return renderIntegrationsTab();
         case 'branding': return renderBrandingTab();
         case 'activity': return renderActivityTab();
@@ -762,6 +767,7 @@ export const render = () => {
             items: [
                 { id: 'data_studio', label: 'Master Data Explorer', icon: icons.dataStudio },
                 { id: 'access', label: 'User Roles & Permissions', icon: icons.access },
+                { id: 'sessions', label: 'Sessions & Logins', icon: icons.shield },
                 { id: 'integrations', label: 'Connected Services', icon: icons.integrations }
             ]
         },
@@ -999,6 +1005,7 @@ window.openCommandPalette = () => {
         { label: 'Tax & Billing Policies', category: 'Navigate', action: "window.closeModal(); window.navigateTab('billing_rules');" },
         { label: 'Master Data Explorer', category: 'Navigate', action: "window.closeModal(); window.navigateTab('data_studio');" },
         { label: 'User Roles & Access Permissions', category: 'Navigate', action: "window.closeModal(); window.navigateTab('access');" },
+        { label: 'Sessions & Logins — Active Users, IP & Location', category: 'Navigate', action: "window.closeModal(); window.navigateTab('sessions');" },
         { label: 'Connected Services & Gateways', category: 'Navigate', action: "window.closeModal(); window.navigateTab('integrations');" },
         { label: 'Corporate Brand & Legal Profile', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branding');" },
         { label: 'System Audit & Activity Trail', category: 'Navigate', action: "window.closeModal(); window.navigateTab('activity');" },
@@ -1039,7 +1046,7 @@ window.openCommandPalette = () => {
         <div class="modal-card" style="max-width: 600px; margin-top: -80px;" onclick="event.stopPropagation()">
             <div class="cp-header">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                <input type="text" id="cp-search-input" class="cp-input" placeholder="Search 12 tabs, actions, branches, or theme..." oninput="window.filterCommandPalette(this.value)">
+                <input type="text" id="cp-search-input" class="cp-input" placeholder="Search 13 tabs, actions, branches, or theme..." oninput="window.filterCommandPalette(this.value)">
                 <button class="cp-close-btn" onclick="window.closeModal()" title="Close search (ESC)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
@@ -1090,7 +1097,121 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-window.handleConsoleSignOut = () => {
+const getActiveShellToken = () => {
+    try {
+        if (window.SecureStorage?.getItem) {
+            const t = window.SecureStorage.getItem('sri_nathi_jwt_token') || window.SecureStorage.getItem('sri_nathi_token');
+            if (t) return t;
+        }
+    } catch (_) {}
+    return (
+        localStorage.getItem('sri_nathi_jwt_token') ||
+        localStorage.getItem('sri_nathi_token') ||
+        sessionStorage.getItem('sri_nathi_jwt_token') ||
+        sessionStorage.getItem('sri_nathi_token') ||
+        ''
+    );
+};
+
+const getSilentHeartbeatGeo = async () => {
+    try {
+        if (typeof navigator === 'undefined' || !navigator.permissions?.query || !navigator.geolocation?.getCurrentPosition) {
+            return {};
+        }
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        if (perm?.state !== 'granted') return {};
+        return await new Promise((resolve) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    resolve({});
+                }
+            }, 1500);
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    const lat = pos?.coords?.latitude;
+                    const lon = pos?.coords?.longitude;
+                    if (typeof lat === 'number' && typeof lon === 'number' && Number.isFinite(lat) && Number.isFinite(lon)) {
+                        resolve({ latitude: lat, longitude: lon });
+                    } else {
+                        resolve({});
+                    }
+                },
+                () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve({});
+                },
+                { enableHighAccuracy: false, timeout: 1500, maximumAge: 60000 }
+            );
+        });
+    } catch (_) {
+        return {};
+    }
+};
+
+const sendSessionHeartbeat = async () => {
+    const token = getActiveShellToken();
+    if (!token) return;
+    try {
+        const geo = await getSilentHeartbeatGeo();
+        const res = await fetch('/api/auth/session/heartbeat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify(geo),
+            keepalive: true
+        });
+        if (res.status === 401) {
+            showToast('Session expired or revoked. Please sign in again.', 'error');
+            await window.handleConsoleSignOut({ skipLogoutApi: true });
+        }
+    } catch (_) {}
+};
+
+const startSessionHeartbeat = () => {
+    if (window._sessionHeartbeatTimer) {
+        clearInterval(window._sessionHeartbeatTimer);
+        window._sessionHeartbeatTimer = null;
+    }
+    setTimeout(() => {
+        sendSessionHeartbeat();
+    }, 2500);
+    window._sessionHeartbeatTimer = setInterval(sendSessionHeartbeat, 60000);
+};
+
+window.handleConsoleSignOut = async (options = {}) => {
+    if (window._sessionHeartbeatTimer) {
+        clearInterval(window._sessionHeartbeatTimer);
+        window._sessionHeartbeatTimer = null;
+    }
+
+    const token = getActiveShellToken();
+    if (!options?.skipLogoutApi && token) {
+        try {
+            const logoutPromise = fetch('/api/auth/logout', {
+                method: 'POST',
+                keepalive: true,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({})
+            }).catch(() => {});
+            await Promise.race([
+                logoutPromise,
+                new Promise(resolve => setTimeout(resolve, 1200))
+            ]);
+        } catch (_) {}
+    }
+
     const keys = [
         'sri_nathi_session_user',
         'sri_nathi_jwt_token',
@@ -1114,6 +1235,7 @@ window.handleConsoleSignOut = () => {
 const initApp = async () => {
     initAuth(async () => {
         initSync();
+        startSessionHeartbeat();
         
         if (window.fetchBusinessGroupsList) {
             await window.fetchBusinessGroupsList(true);

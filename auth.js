@@ -3,6 +3,50 @@ import { API_BASE } from './utils.js';
 // Authentication Variables
 let tempLoginState = null;
 
+const getSilentGeoCoords = async () => {
+    try {
+        if (typeof navigator === 'undefined' || !navigator.permissions?.query || !navigator.geolocation?.getCurrentPosition) {
+            return {};
+        }
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        if (perm?.state !== 'granted') {
+            return {};
+        }
+        return await new Promise((resolve) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    resolve({});
+                }
+            }, 1500);
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    const lat = pos?.coords?.latitude;
+                    const lon = pos?.coords?.longitude;
+                    if (typeof lat === 'number' && typeof lon === 'number' && Number.isFinite(lat) && Number.isFinite(lon)) {
+                        resolve({ latitude: lat, longitude: lon });
+                    } else {
+                        resolve({});
+                    }
+                },
+                () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve({});
+                },
+                { enableHighAccuracy: false, timeout: 1500, maximumAge: 60000 }
+            );
+        });
+    } catch (_) {
+        return {};
+    }
+};
+
 window.showForgotPassword = () => {
     document.getElementById('login-container').style.display = 'none';
     document.getElementById('forgot-password-container').style.display = 'flex';
@@ -164,10 +208,11 @@ window.attemptLogin = async () => {
     document.getElementById('login-btn').innerText = "Verifying...";
     
     try {
+        const geo = await getSilentGeoCoords();
         const res = await fetch(`${API_BASE}/api/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ empId, password, targetPortal: 'admin_console', require_2fa: true })
+            body: JSON.stringify({ empId, password, targetPortal: 'admin_console', require_2fa: true, ...geo })
         });
         
         let data;
@@ -230,13 +275,15 @@ window.verifyOTP = async () => {
     document.getElementById('otp-btn').innerText = "Verifying...";
     
     try {
+        const geo = await getSilentGeoCoords();
         const res = await fetch(`${API_BASE}/api/auth/verify_otp`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
                 empId: tempLoginState.empId, 
                 unitId: tempLoginState.unitId,
-                otp: otp 
+                otp: otp,
+                ...geo
             })
         });
         
