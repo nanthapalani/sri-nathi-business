@@ -13,14 +13,30 @@ import {
 } from '../utils.js';
 import { openImportCatalogModal } from './import_modal.js';
 
-const ORG_OPTIONS = [
-    { value: 'All', label: 'All Organizations' },
-    { value: 'ORG_RESTAURANT', label: 'Sri Nathi Restaurant' },
-    { value: 'ORG_CATERING', label: 'Sri Nathi Catering' },
-    { value: 'ORG_HYBRID_REST_CAT', label: 'Hybrid (Rest & Catering)' },
-    { value: 'ORG_KUDAGU', label: 'Kudagu Coffee' },
-    { value: 'ORG_DHABA', label: 'Sri Nathi Dhaba' }
+const FALLBACK_POS_GROUPS = [
+    { id: 'ORG_RESTAURANT', code: 'NH', name: 'Nathi Hospitality', short_name: 'Nathi Hospitality' },
+    { id: 'ORG_CATERING', code: 'NC', name: 'Nathi Catering', short_name: 'Nathi Catering' },
+    { id: 'ORG_KUDAGU', code: 'KCF', name: 'Kudagu', short_name: 'Kudagu' },
+    { id: 'ORG_DHABA', code: 'SND', name: 'Sri Nathi Dhaba', short_name: 'Dhaba' }
 ];
+
+const getPosOrgOptions = () => {
+    const db = getDB();
+    const groups = typeof window.getDynamicBusinessGroups === 'function'
+        ? window.getDynamicBusinessGroups(false)
+        : (Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
+            ? window.businessGroupsList
+            : (Array.isArray(db.business_groups) && db.business_groups.length > 0 ? db.business_groups : FALLBACK_POS_GROUPS));
+
+    const operatingGroups = groups.filter(g => g && !g.deleted_at && g.active !== false && !g.is_management);
+    const list = operatingGroups.length > 0 ? operatingGroups : FALLBACK_POS_GROUPS;
+
+    return [
+        { value: 'All', label: 'All Business Groups' },
+        ...list.map(g => ({ value: g.id, label: g.name || g.id, code: g.code, short: g.short_name || g.name || g.id })),
+        { value: 'ORG_HYBRID_REST_CAT', label: 'Hybrid (Rest & Catering)', short: 'Rest & Catering' }
+    ];
+};
 
 const STATUS_OPTIONS = [
     { value: 'All', label: 'All Statuses' },
@@ -76,11 +92,13 @@ const matchesStatusFilter = (m, activeStatus) => {
 };
 
 const getOrgBadgeHTML = (itemOrg) => {
-    if (itemOrg === 'ORG_CATERING') return '<span class="monogram-badge badge-purple" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">Catering</span>';
     if (itemOrg === 'ORG_HYBRID_REST_CAT') return '<span class="monogram-badge badge-green" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">Rest &amp; Catering</span>';
-    if (itemOrg === 'ORG_KUDAGU') return '<span class="monogram-badge badge-orange" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">Kudagu Coffee</span>';
-    if (itemOrg === 'ORG_DHABA') return '<span class="status-badge badge-warning" style="padding:2px 8px; font-size:11px;">Dhaba</span>';
-    return '<span class="monogram-badge badge-blue" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">Restaurant</span>';
+    const dynamicOpt = getPosOrgOptions().find(o => o.value === itemOrg || o.code === itemOrg);
+    const label = dynamicOpt ? (dynamicOpt.short || dynamicOpt.label) : itemOrg;
+    if (itemOrg === 'ORG_CATERING') return `<span class="monogram-badge badge-purple" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">${escapeHTML(label || 'Catering')}</span>`;
+    if (itemOrg === 'ORG_KUDAGU') return `<span class="monogram-badge badge-orange" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">${escapeHTML(label || 'Kudagu')}</span>`;
+    if (itemOrg === 'ORG_DHABA') return `<span class="status-badge badge-warning" style="padding:2px 8px; font-size:11px;">${escapeHTML(label || 'Dhaba')}</span>`;
+    return `<span class="monogram-badge badge-blue" style="width:auto; height:auto; padding:2px 8px; font-size:11px;">${escapeHTML(label || 'Hospitality')}</span>`;
 };
 
 const ensurePopoverOutsideListener = () => {
@@ -148,8 +166,9 @@ export const renderPosTab = () => {
         ).length;
     });
 
+    const orgOptions = getPosOrgOptions();
     const orgCounts = {};
-    ORG_OPTIONS.forEach(opt => {
+    orgOptions.forEach(opt => {
         orgCounts[opt.value] = sortedMenu.filter(m =>
             matchesSearch(m, searchQ) &&
             (activeCategory === 'All' || m.category === activeCategory) &&
@@ -180,7 +199,7 @@ export const renderPosTab = () => {
     const partner1Count = menu.filter(m => m.isAvailableSwiggy !== false && m.is_available_swiggy !== false).length;
     const partner2Count = menu.filter(m => m.isAvailableZomato !== false && m.is_available_zomato !== false).length;
     const hasActiveFilters = activeCategory !== 'All' || activeOrg !== 'All' || activeStatus !== 'All' || Boolean(searchQ);
-    const activeOrgLabel = ORG_OPTIONS.find(o => o.value === activeOrg)?.label || activeOrg;
+    const activeOrgLabel = orgOptions.find(o => o.value === activeOrg)?.label || activeOrg;
     const activeStatusLabel = STATUS_OPTIONS.find(o => o.value === activeStatus)?.label || activeStatus;
 
     const visibleColCount = 3 + Object.values(vis).filter(Boolean).length; // icon + name + actions + visible optional cols
@@ -277,8 +296,8 @@ export const renderPosTab = () => {
                         <div class="filter-popover pos-faceted-popover ${openPopover === 'org' ? 'open' : ''}" style="min-width: 255px;">
                             <div class="popover-header">Organization Scope</div>
                             <div class="popover-divider"></div>
-                            ${ORG_OPTIONS.map(opt => `
-                                <button type="button" class="popover-menu-item ${activeOrg === opt.value ? 'active' : ''}" onclick="window.setPosFilter('org', '${opt.value}')">
+                            ${orgOptions.map(opt => `
+                                <button type="button" class="popover-menu-item ${activeOrg === opt.value ? 'active' : ''}" onclick="window.setPosFilter('org', '${escapeHTML(opt.value)}')">
                                     <span>${escapeHTML(opt.label)}</span>
                                     <span class="tabular-nums" style="font-size: 11px; color: var(--text-muted);">${orgCounts[opt.value] ?? 0}</span>
                                 </button>
@@ -630,11 +649,9 @@ window.inspectPosItem = (itemId) => {
             <div class="form-group">
                 <label class="form-label">Organization &amp; Service Scope *</label>
                 <select id="drawer-menu-org" class="form-select">
-                    <option value="ORG_RESTAURANT" ${orgVal === 'ORG_RESTAURANT' ? 'selected' : ''}>Sri Nathi Restaurant (Dine-In &amp; Counter POS)</option>
-                    <option value="ORG_CATERING" ${orgVal === 'ORG_CATERING' ? 'selected' : ''}>Sri Nathi Catering Services (Events &amp; Bulk Meals)</option>
-                    <option value="ORG_HYBRID_REST_CAT" ${orgVal === 'ORG_HYBRID_REST_CAT' ? 'selected' : ''}>Both Restaurant &amp; Catering Services (Hybrid)</option>
-                    <option value="ORG_KUDAGU" ${orgVal === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee (Coffee, Tea, Beverages &amp; Sweets)</option>
-                    <option value="ORG_DHABA" ${orgVal === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba (Highway Dhaba Specialities)</option>
+                    ${getPosOrgOptions().filter(o => o.value !== 'All').map(opt => `
+                        <option value="${escapeHTML(opt.value)}" ${orgVal === opt.value ? 'selected' : ''}>${escapeHTML(opt.label)}</option>
+                    `).join('')}
                 </select>
             </div>
 

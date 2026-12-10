@@ -88,10 +88,13 @@ export const syncBackend = async () => {
         await window.fetchDatabaseState();
     }
     
-    // Step 4: PULL — fetch supplementary data (audit logs, RBAC, system status)
+    // Step 4: PULL — fetch supplementary data (audit logs, RBAC, system status, business groups)
     await window.fetchAuditLogs();
     await window.fetchRbacData();
     await window.fetchSystemStatus();
+    if (typeof window.fetchBusinessGroupsList === 'function') {
+        await window.fetchBusinessGroupsList(true);
+    }
     
     // Step 5: Record sync timestamp
     window.lastSyncTimestamp = Date.now();

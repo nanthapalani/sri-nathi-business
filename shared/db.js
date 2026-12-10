@@ -87,7 +87,7 @@ const get_allowed_keys_for_current_origin = () => {
   } else {
     // Sales Portal (port 8000) has full access
     return [
-      "units", "employees", "hr_requests", "menu", "vehicles", 
+      "business_groups", "units", "employees", "hr_requests", "menu", "vehicles", 
       "customers", "catering_orders", "invoices", "audit_logs", 
       "inventory", "compliance_licenses", "utility_bills", "expenses", 
       "vendors", "payroll_ledger", "pos_table_sessions", "aggregator_orders",
@@ -570,6 +570,13 @@ const applyOfflineQueueToCache = () => {
   });
 };
 
+const isPhysicalLocationRecord = (u) => {
+  if (!u || typeof u !== 'object') return false;
+  const uid = String(u.id || '').trim().toLowerCase();
+  const ucode = String(u.code || '').trim().toUpperCase();
+  return uid !== 'mgmt' && ucode !== 'MGMT';
+};
+
 window.fetchDatabaseState = async () => {
   if (window._authExpiryHandled) return;
 
@@ -590,8 +597,14 @@ window.fetchDatabaseState = async () => {
       const data = await SecureAPIConnector.get(key, activeUnitId);
       if (window._authExpiryHandled) break;
       if (data !== null) {
-        LOCAL_DB_CACHE[key] = data;
-        LAST_SYNC_STATE[key] = JSON.parse(JSON.stringify(data)); // Deep clone for diffing
+        let hydrated = data;
+        if (key === 'units' && Array.isArray(data)) {
+          hydrated = data.filter(isPhysicalLocationRecord);
+        } else if (key === 'business_groups' && !Array.isArray(data)) {
+          hydrated = Array.isArray(data.data) ? data.data : (Array.isArray(data.groups) ? data.groups : []);
+        }
+        LOCAL_DB_CACHE[key] = hydrated;
+        LAST_SYNC_STATE[key] = JSON.parse(JSON.stringify(hydrated)); // Deep clone for diffing
       } else {
         LOCAL_DB_CACHE[key] = [];
         LAST_SYNC_STATE[key] = [];
@@ -602,6 +615,9 @@ window.fetchDatabaseState = async () => {
       LOCAL_DB_CACHE[key] = [];
       LAST_SYNC_STATE[key] = []; // Missing sync state on catch
     }
+  }
+  if (!Array.isArray(LOCAL_DB_CACHE.business_groups)) {
+    LOCAL_DB_CACHE.business_groups = [];
   }
   if (window._authExpiryHandled) return;
   await applyOfflineQueueToCache();
@@ -780,6 +796,9 @@ const initWebSocket = () => {
         
         if (msg.action === 'upsert' && msg.payload) {
           let payload = await EncryptionMiddleware.decryptDataset(key, msg.payload);
+          if (key === 'units' && Array.isArray(payload)) {
+            payload = payload.filter(isPhysicalLocationRecord);
+          }
           
           for (const incomingItem of payload) {
             const idx = LOCAL_DB_CACHE[key].findIndex(x => x.id === incomingItem.id);
@@ -828,6 +847,12 @@ const initWebSocket = () => {
 };
 initWebSocket();
 export const getDB = () => {
+  if (!Array.isArray(LOCAL_DB_CACHE.business_groups)) {
+    LOCAL_DB_CACHE.business_groups = [];
+  }
+  if (Array.isArray(LOCAL_DB_CACHE.units)) {
+    LOCAL_DB_CACHE.units = LOCAL_DB_CACHE.units.filter(isPhysicalLocationRecord);
+  }
   return LOCAL_DB_CACHE;
 };
 export const saveDB = async (db) => {

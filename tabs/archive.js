@@ -35,6 +35,7 @@ export const renderArchiveTab = () => {
                         <option value="items">Menu Items &amp; Products</option>
                         <option value="infrastructure">Infrastructure &amp; Devices</option>
                         <option value="employees">Employees &amp; Staff</option>
+                        <option value="business_groups">Business Groups</option>
                         <option value="branches">Branches &amp; Units</option>
                         <option value="categories">Categories</option>
                     </select>

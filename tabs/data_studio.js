@@ -18,7 +18,9 @@ const STUDIO_TABLES = [
     { key: 'inventory', label: 'Inventory Items', schema: 'sales' },
     { key: 'vendors', label: 'Suppliers & Vendors', schema: 'sales' },
     { key: 'utility_bills', label: 'Operating Expenses', schema: 'finance' },
+    { key: 'business_groups', label: 'Business Groups', schema: 'public' },
     { key: 'units', label: 'Business Locations', schema: 'public' },
+    { key: 'entity_change_history', label: 'Entity Change History', schema: 'public' },
     { key: 'audit_logs', label: 'System Audit Trail', schema: 'public' }
 ];
 
@@ -479,9 +481,20 @@ window.fetchStudioTable = async (tableKey = 'invoices') => {
             const payload = result.data || result;
             const rows = payload.rows || [];
             const rawCols = payload.columns || [];
-            const colNames = rawCols.map(c => (typeof c === 'string' ? c : c.name)).filter(Boolean);
+            const toCamel = (s) => String(s).replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+            const sampleRow = rows[0] || null;
+            const colNames = rawCols
+                .map(c => (typeof c === 'string' ? c : c.name))
+                .filter(Boolean)
+                .map(col => {
+                    if (sampleRow && !(col in sampleRow)) {
+                        const camel = toCamel(col);
+                        if (camel in sampleRow) return camel;
+                    }
+                    return col;
+                });
             window.studioTableData = rows;
-            window.studioTableColumns = colNames.length > 0 ? colNames : (rows[0] ? Object.keys(rows[0]) : []);
+            window.studioTableColumns = colNames.length > 0 ? colNames : (sampleRow ? Object.keys(sampleRow) : []);
         } else {
             showToast(result.detail || 'Failed to load table data', 'error');
         }

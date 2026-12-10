@@ -16,29 +16,110 @@ import { initAuth } from './auth.js';
 import { initSync, syncBackend } from './sync.js';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=25';
-import { renderReportsTab } from './tabs/reports.js?v=30';
-import { renderPosTab } from './tabs/pos.js?v=25';
-import { renderBranchesTab } from './tabs/branches.js?v=25';
-import { renderBillingRulesTab } from './tabs/billing_rules.js?v=25';
-import { renderDataStudioTab } from './tabs/data_studio.js?v=25';
-import { renderAccessTab } from './tabs/access.js?v=25';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=25';
-import { renderBrandingTab } from './tabs/branding.js?v=25';
-import { renderActivityTab } from './tabs/activity.js?v=25';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=25';
-import { renderArchiveTab } from './tabs/archive.js?v=25';
+import { renderOverviewTab } from './tabs/overview.js?v=31';
+import { renderReportsTab } from './tabs/reports.js?v=31';
+import { renderPosTab } from './tabs/pos.js?v=31';
+import { renderBranchesTab } from './tabs/branches.js?v=31';
+import { renderBillingRulesTab } from './tabs/billing_rules.js?v=31';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=31';
+import { renderAccessTab } from './tabs/access.js?v=31';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=31';
+import { renderBrandingTab } from './tabs/branding.js?v=31';
+import { renderActivityTab } from './tabs/activity.js?v=31';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=31';
+import { renderArchiveTab } from './tabs/archive.js?v=31';
 
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE
 // ==========================================
-const ORG_OPTIONS = [
-    { code: 'ALL', label: 'All Divisions', short: 'All Orgs' },
-    { code: 'ORG_RESTAURANT', label: 'Sri Nathi Restaurant', short: 'Restaurant' },
-    { code: 'ORG_CATERING', label: 'Sri Nathi Catering Services', short: 'Catering' },
-    { code: 'ORG_KUDAGU', label: 'Kudagu Coffee', short: 'Kudagu Coffee' },
-    { code: 'ORG_DHABA', label: 'Sri Nathi Dhaba', short: 'Dhaba' }
+const FALLBACK_BUSINESS_GROUPS = [
+    { id: 'ORG_MGMT', code: 'MGMT', name: 'Nantha Ventures (MGMT)', short_name: 'Nantha Ventures', group_type: 'MANAGEMENT', default_bill_prefix: 'MGMT-', is_management: true, active: true },
+    { id: 'ORG_RESTAURANT', code: 'NH', name: 'Nathi Hospitality', short_name: 'Nathi Hospitality', group_type: 'HOSPITALITY', default_bill_prefix: 'SNR-', is_management: false, active: true },
+    { id: 'ORG_CATERING', code: 'NC', name: 'Nathi Catering', short_name: 'Nathi Catering', group_type: 'CATERING', default_bill_prefix: 'SNC-', is_management: false, active: true },
+    { id: 'ORG_KUDAGU', code: 'KCF', name: 'Kudagu', short_name: 'Kudagu', group_type: 'CAFE', default_bill_prefix: 'KCF-', is_management: false, active: true },
+    { id: 'ORG_DHABA', code: 'SND', name: 'Sri Nathi Dhaba', short_name: 'Dhaba', group_type: 'OPERATING', default_bill_prefix: 'SND-', is_management: false, active: true }
 ];
+
+const isRealLocation = (u) => {
+    if (!u || typeof u !== 'object') return false;
+    const uid = String(u.id || '').trim().toLowerCase();
+    const ucode = String(u.code || '').trim().toUpperCase();
+    return uid !== 'mgmt' && ucode !== 'MGMT';
+};
+
+const formatLocationLabel = (u) => {
+    if (!u) return '';
+    const code = String(u.code || '').trim().toUpperCase();
+    const name = String(u.name || u.id || '').trim();
+    if (!code) return name;
+    if (name.toUpperCase().startsWith(`${code} ·`) || name.toUpperCase().startsWith(`${code} -`) || name.toUpperCase() === code) {
+        return name;
+    }
+    return `${code} · ${name}`;
+};
+
+const getDynamicBusinessGroups = (includeInactive = false) => {
+    const db = getDB();
+    const live = Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
+        ? window.businessGroupsList
+        : (Array.isArray(db.business_groups) && db.business_groups.length > 0 ? db.business_groups : FALLBACK_BUSINESS_GROUPS);
+    return live.filter(g => g && !g.deleted_at && (includeInactive || g.active !== false));
+};
+window.getDynamicBusinessGroups = getDynamicBusinessGroups;
+window.isRealLocation = isRealLocation;
+window.formatLocationLabel = formatLocationLabel;
+
+const getOrgScopeOptions = () => {
+    const groups = getDynamicBusinessGroups(false);
+    return [
+        { code: 'ALL', id: 'ALL', label: 'All Business Groups', short: 'All Groups', groupCode: 'ALL' },
+        ...groups.map(g => ({
+            code: g.id,
+            id: g.id,
+            groupCode: g.code || g.id,
+            label: g.name || g.id,
+            short: g.short_name || g.name || g.code || g.id,
+            is_management: Boolean(g.is_management)
+        }))
+    ];
+};
+
+const resolveUnitGroupId = (u) => {
+    if (!u) return 'ORG_RESTAURANT';
+    return u.group_id || u.groupId || u.org_code || u.orgCode || 'ORG_RESTAURANT';
+};
+
+const unitMatchesGroupScope = (u, scopeCode) => {
+    if (!scopeCode || scopeCode === 'ALL') return true;
+    const gId = resolveUnitGroupId(u);
+    const uOrg = u.org_code || u.orgCode || '';
+    const uGroupCode = u.group_code || u.groupCode || '';
+    if (gId === scopeCode || uOrg === scopeCode || uGroupCode === scopeCode) return true;
+    const grp = getDynamicBusinessGroups(true).find(g => g.id === scopeCode || g.code === scopeCode);
+    if (!grp) return false;
+    return gId === grp.id || uOrg === grp.id || uGroupCode === grp.code;
+};
+
+window.fetchBusinessGroupsList = async (silent = true) => {
+    try {
+        const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token') || sessionStorage.getItem('sri_nathi_session_token') || '';
+        const res = await fetch('/api/business/groups', {
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (res.ok) {
+            const json = await res.json();
+            const list = Array.isArray(json.data) ? json.data : (Array.isArray(json.groups) ? json.groups : (Array.isArray(json) ? json : null));
+            if (Array.isArray(list)) {
+                window.businessGroupsList = list;
+                const db = getDB();
+                db.business_groups = list;
+                if (!silent && window.render) window.render();
+            }
+        }
+    } catch (e) {
+        if (!silent) console.warn('Failed to fetch business groups:', e);
+    }
+};
 
 const DATE_RANGES = [
     { id: 'today', label: 'Today' },
@@ -64,7 +145,7 @@ const tabTitles = {
     overview: 'Executive Administration Overview',
     reports: 'Executive Reports Studio',
     pos: 'Product Catalog & Pricing Management',
-    branches: 'Business Locations & Sales Units',
+    branches: 'Business Group & Location',
     billing_rules: 'Tax & Invoicing Policies',
     data_studio: 'Master Data Explorer',
     access: 'User Roles & Access Permissions',
@@ -131,12 +212,11 @@ window.setOrgScope = (orgCode) => {
     window.activeOrgScope = orgCode || 'ALL';
     localStorage.setItem('sri_nathi_org_scope', window.activeOrgScope);
 
-    // Reset branch scope if the currently selected branch belongs to a different org
+    // Reset branch scope if the currently selected branch belongs to a different group
     if (window.activeBranchScope !== 'ALL' && window.activeOrgScope !== 'ALL') {
-        const units = getDB().units || [];
+        const units = (getDB().units || []).filter(isRealLocation);
         const unit = units.find(u => u.id === window.activeBranchScope);
-        const unitOrg = unit ? (unit.org_code || unit.orgCode || 'ORG_RESTAURANT') : '';
-        if (unit && unitOrg !== window.activeOrgScope) {
+        if (unit && !unitMatchesGroupScope(unit, window.activeOrgScope)) {
             window.activeBranchScope = 'ALL';
             localStorage.setItem('sri_nathi_branch_scope', 'ALL');
         }
@@ -391,6 +471,8 @@ const renderTabContent = () => {
 export const closeModal = () => {
     const modalEl = document.getElementById('business-modal');
     if (modalEl) modalEl.classList.remove('open');
+    const govEl = document.getElementById('governance-modal');
+    if (govEl) govEl.classList.remove('open');
     const cp = document.getElementById('command-palette-modal');
     if (cp) cp.classList.remove('open');
 };
@@ -416,17 +498,21 @@ export const openModal = (type, mode = 'add', data = null) => {
         title = mode === 'add' ? 'Add Product Item' : 'Edit Product Item';
         const item = data || {};
         const orgVal = item.orgCode || item.org_code || item.billingEntity || item.billing_entity || item.orgScope || item.org_scope || 'ORG_RESTAURANT';
+        const dynamicGroups = getDynamicBusinessGroups(false).filter(g => !g.is_management);
+        const menuGroupOptions = [
+            ...dynamicGroups.map(g => ({ value: g.id, label: `${g.name}${g.code ? ` (${g.code})` : ''}` })),
+            { value: 'ORG_HYBRID_REST_CAT', label: 'Both Restaurant & Catering Services (Hybrid)' }
+        ];
+        if (orgVal && !menuGroupOptions.some(o => o.value === orgVal)) {
+            menuGroupOptions.push({ value: orgVal, label: orgVal });
+        }
         bodyHTML = `
             <div class="form-group" style="margin-bottom: 14px;">
                 <label class="form-label" style="font-weight: 600;">Organization & Service Scope *</label>
                 <select id="modal-menu-org" class="form-select" style="font-weight: 500;">
-                    <option value="ORG_RESTAURANT" ${orgVal === 'ORG_RESTAURANT' ? 'selected' : ''}>Sri Nathi Restaurant (Dine-In & Counter POS)</option>
-                    <option value="ORG_CATERING" ${orgVal === 'ORG_CATERING' ? 'selected' : ''}>Sri Nathi Catering Services (Events & Bulk Meals Only)</option>
-                    <option value="ORG_HYBRID_REST_CAT" ${orgVal === 'ORG_HYBRID_REST_CAT' ? 'selected' : ''}>Both Restaurant & Catering Services (Hybrid)</option>
-                    <option value="ORG_KUDAGU" ${orgVal === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee (Coffee, Tea, Beverages, Sweets & Savouries)</option>
-                    <option value="ORG_DHABA" ${orgVal === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba (Highway Dhaba Specialities)</option>
+                    ${menuGroupOptions.map(opt => `<option value="${escapeHTML(opt.value)}" ${orgVal === opt.value ? 'selected' : ''}>${escapeHTML(opt.label)}</option>`).join('')}
                 </select>
-                <div style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Determines whether item bills under Restaurant, Catering, Kudagu Coffee, or Dhaba.</div>
+                <div style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Determines which Business Group billing ledger this item belongs to.</div>
             </div>
             <div class="form-group" style="margin-bottom: 14px;">
                 <label class="form-label">Product Name *</label>
@@ -633,19 +719,20 @@ export const render = () => {
     const root = document.getElementById('app');
     const icons = getIcons();
     const db = getDB();
-    const units = db.units || [];
+    const units = (db.units || []).filter(isRealLocation);
     const activeUser = getActiveUserSummary();
     const userInitials = getUserInitials(activeUser);
     const userLabel = activeUser?.name || activeUser?.empName || activeUser?.empId || 'Executive Admin';
 
-    const activeOrgObj = ORG_OPTIONS.find(o => o.code === window.activeOrgScope) || ORG_OPTIONS[0];
+    const orgScopeOptions = getOrgScopeOptions();
+    const activeOrgObj = orgScopeOptions.find(o => o.code === window.activeOrgScope || o.groupCode === window.activeOrgScope) || orgScopeOptions[0];
     const filteredUnits = window.activeOrgScope === 'ALL'
         ? units
-        : units.filter(u => (u.org_code || u.orgCode || 'ORG_RESTAURANT') === window.activeOrgScope);
+        : units.filter(u => unitMatchesGroupScope(u, window.activeOrgScope));
     const activeUnitObj = window.activeBranchScope === 'ALL'
         ? null
         : units.find(u => u.id === window.activeBranchScope);
-    const scopeSummaryLabel = `${activeOrgObj.short} · ${activeUnitObj ? activeUnitObj.name : 'All Locations'}`;
+    const scopeSummaryLabel = `${activeOrgObj.short} · ${activeUnitObj ? formatLocationLabel(activeUnitObj) : 'All Locations'}`;
 
     const unsyncedCount = typeof window.getUnsyncedCount === 'function' ? window.getUnsyncedCount() : 0;
     const notifications = getRealNotifications();
@@ -666,7 +753,7 @@ export const render = () => {
             title: 'Core Master Data',
             items: [
                 { id: 'pos', label: 'Catalog & Pricing', icon: icons.pos },
-                { id: 'branches', label: 'Business Locations', icon: icons.branch },
+                { id: 'branches', label: 'Business Group & Location', icon: icons.branch },
                 { id: 'billing_rules', label: 'Tax & Billing Policies', icon: icons.billing }
             ]
         },
@@ -713,16 +800,21 @@ export const render = () => {
                         </button>
 
                         <div id="topbar-scope-popover" class="scope-popover" onclick="event.stopPropagation()">
-                            <div class="scope-section-label">Organization Division</div>
-                            ${ORG_OPTIONS.map(org => `
-                                <button type="button" class="scope-option-btn ${window.activeOrgScope === org.code ? 'active' : ''}" onclick="window.setOrgScope('${org.code}')">
-                                    <span>${escapeHTML(org.label)}</span>
-                                    ${window.activeOrgScope === org.code ? icons.check : ''}
-                                </button>
-                            `).join('')}
+                            <div class="scope-section-label">Business Groups (${orgScopeOptions.length - 1})</div>
+                            <div style="max-height: 170px; overflow-y: auto;">
+                                ${orgScopeOptions.map(org => `
+                                    <button type="button" class="scope-option-btn ${window.activeOrgScope === org.code ? 'active' : ''}" onclick="window.setOrgScope('${escapeHTML(org.code)}')">
+                                        <span style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden;">
+                                            ${org.code !== 'ALL' && org.groupCode ? `<span class="group-code-badge" style="font-size:10px; padding:1px 6px;">${escapeHTML(org.groupCode)}</span>` : ''}
+                                            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(org.label)}</span>
+                                        </span>
+                                        ${window.activeOrgScope === org.code ? icons.check : ''}
+                                    </button>
+                                `).join('')}
+                            </div>
 
                             <div class="popover-divider"></div>
-                            <div class="scope-section-label">Business Location (${filteredUnits.length})</div>
+                            <div class="scope-section-label">Locations &amp; Unit Codes (${filteredUnits.length})</div>
                             <div style="max-height: 170px; overflow-y: auto;">
                                 <button type="button" class="scope-option-btn ${window.activeBranchScope === 'ALL' ? 'active' : ''}" onclick="window.setBranchScope('ALL')">
                                     <span>All Business Locations</span>
@@ -730,7 +822,7 @@ export const render = () => {
                                 </button>
                                 ${filteredUnits.map(u => `
                                     <button type="button" class="scope-option-btn ${window.activeBranchScope === u.id ? 'active' : ''}" onclick="window.setBranchScope('${escapeHTML(u.id)}')">
-                                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(u.name || u.id)}</span>
+                                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(formatLocationLabel(u))}</span>
                                         ${window.activeBranchScope === u.id ? icons.check : ''}
                                     </button>
                                 `).join('')}
@@ -738,7 +830,7 @@ export const render = () => {
 
                             <div class="popover-divider"></div>
                             <button type="button" class="scope-option-btn" style="color: var(--accent); font-weight: 600;" onclick="window.navigateTab('branches')">
-                                <span>Manage Locations & Hierarchy</span>
+                                <span>Manage Business Groups &amp; Locations</span>
                                 ${icons.externalLink}
                             </button>
                         </div>
@@ -893,7 +985,8 @@ window.openCommandPalette = () => {
         document.body.appendChild(cp);
     }
 
-    const units = getDB().units || [];
+    const units = (getDB().units || []).filter(isRealLocation);
+    const groups = getDynamicBusinessGroups(false);
     const nextThemeLabel = window.consoleTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
     const nextDensityLabel = window.tableDensity === 'compact' ? 'Switch to Default Table Density' : 'Switch to Compact Table Density';
 
@@ -902,7 +995,7 @@ window.openCommandPalette = () => {
         { label: 'Overview — Executive Administration', category: 'Navigate', action: "window.closeModal(); window.navigateTab('overview');" },
         { label: 'Reports Studio — Analytics & Exports', category: 'Navigate', action: "window.closeModal(); window.navigateTab('reports');" },
         { label: 'Catalog & Pricing Management', category: 'Navigate', action: "window.closeModal(); window.navigateTab('pos');" },
-        { label: 'Business Locations & Branches', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branches');" },
+        { label: 'Business Group & Location — Groups, Unit Codes & Fleet', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branches');" },
         { label: 'Tax & Billing Policies', category: 'Navigate', action: "window.closeModal(); window.navigateTab('billing_rules');" },
         { label: 'Master Data Explorer', category: 'Navigate', action: "window.closeModal(); window.navigateTab('data_studio');" },
         { label: 'User Roles & Access Permissions', category: 'Navigate', action: "window.closeModal(); window.navigateTab('access');" },
@@ -915,7 +1008,8 @@ window.openCommandPalette = () => {
         // Quick Workspace Actions
         { label: 'Bulk Price Adjustment Calculator', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openBulkPriceModal && window.openBulkPriceModal(), 150);" },
         { label: 'Add New Product Item', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openModal('menu', 'add'), 150);" },
-        { label: 'Add Business Location / Branch', category: 'Locations', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal && window.openBranchModal('add'), 150);" },
+        { label: 'Add Business Group', category: 'Groups', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openGroupModal && window.openGroupModal('add'), 150);" },
+        { label: 'Add Business Location / Unit Code', category: 'Locations', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal && window.openBranchModal('add'), 150);" },
         { label: 'Explore Invoices Master Ledger', category: 'Ledger', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('invoices'), 150);" },
         { label: 'Explore Staff & Personnel Ledger', category: 'Personnel', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('employees'), 150);" },
         { label: 'Test Payment Terminal Gateway', category: 'Services', action: "window.closeModal(); window.navigateTab('integrations'); setTimeout(() => window.testIntegrationPing && window.testIntegrationPing('pine-labs'), 150);" },
@@ -926,11 +1020,17 @@ window.openCommandPalette = () => {
         { label: nextDensityLabel, category: 'Display', action: "window.closeModal(); window.toggleTableDensity();" },
         { label: 'Synchronize Cloud & Local Cache Now', category: 'Sync', action: "window.closeModal(); window.syncBackend();" },
 
-        // Branch Scope Jumps
-        { label: 'Scope: All Business Locations', category: 'Branch', action: "window.closeModal(); window.setBranchScope('ALL');" },
+        // Business Group & Branch Scope Jumps
+        { label: 'Scope Group: All Business Groups', category: 'Group', action: "window.closeModal(); window.setOrgScope('ALL');" },
+        ...groups.map(g => ({
+            label: `Scope Group: ${g.name || g.id}${g.code ? ` (${g.code})` : ''}`,
+            category: 'Group',
+            action: `window.closeModal(); window.setOrgScope('${escapeHTML(g.id)}');`
+        })),
+        { label: 'Scope: All Business Locations', category: 'Location', action: "window.closeModal(); window.setBranchScope('ALL');" },
         ...units.map(u => ({
-            label: `Scope Branch: ${u.name || u.id}`,
-            category: 'Branch',
+            label: `Scope Location: ${formatLocationLabel(u)}`,
+            category: 'Location',
             action: `window.closeModal(); window.setBranchScope('${escapeHTML(u.id)}');`
         }))
     ];
@@ -1015,6 +1115,10 @@ const initApp = async () => {
     initAuth(async () => {
         initSync();
         
+        if (window.fetchBusinessGroupsList) {
+            await window.fetchBusinessGroupsList(true);
+        }
+
         try {
             const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
             const res = await fetch('/api/system/status', {

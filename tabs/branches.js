@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector } from '/shared/db.js?v=14';
+import { getDB, saveDB, SecureAPIConnector, LAST_SYNC_STATE } from '/shared/db.js?v=14';
 import {
     getIcons,
     showToast,
@@ -12,8 +12,19 @@ import {
     formatDateTime
 } from '../utils.js';
 
+const FALLBACK_GROUPS = [
+    { id: 'ORG_MGMT', code: 'MGMT', name: 'Nantha Ventures (MGMT)', short_name: 'Nantha Ventures', legal_entity: 'Nantha Ventures Pvt Ltd', default_bill_prefix: 'MGMT-', group_type: 'MANAGEMENT', color_token: 'navy', is_management: true, active: true },
+    { id: 'ORG_RESTAURANT', code: 'NH', name: 'Nathi Hospitality', short_name: 'Nathi Hospitality', legal_entity: 'Sri Nathi Restaurant', default_bill_prefix: 'SNR-', group_type: 'HOSPITALITY', color_token: 'emerald', is_management: false, active: true },
+    { id: 'ORG_CATERING', code: 'NC', name: 'Nathi Catering', short_name: 'Nathi Catering', legal_entity: 'Sri Nathi Catering Services', default_bill_prefix: 'SNC-', group_type: 'CATERING', color_token: 'gold', is_management: false, active: true },
+    { id: 'ORG_KUDAGU', code: 'KCF', name: 'Kudagu', short_name: 'Kudagu', legal_entity: 'Kudagu Coffee', default_bill_prefix: 'KCF-', group_type: 'CAFE', color_token: 'amber', is_management: false, active: true },
+    { id: 'ORG_DHABA', code: 'SND', name: 'Sri Nathi Dhaba', short_name: 'Dhaba', legal_entity: 'Sri Nathi Dhaba', default_bill_prefix: 'SND-', group_type: 'OPERATING', color_token: 'slate', is_management: false, active: true }
+];
+
 const getToken = () =>
-    localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token') || '';
+    localStorage.getItem('sri_nathi_token') ||
+    localStorage.getItem('sri_nathi_jwt_token') ||
+    sessionStorage.getItem('sri_nathi_session_token') ||
+    '';
 
 const authHeaders = (withJson = false) => {
     const token = getToken();
@@ -21,6 +32,78 @@ const authHeaders = (withJson = false) => {
     if (withJson) h['Content-Type'] = 'application/json';
     if (token) h['Authorization'] = `Bearer ${token}`;
     return h;
+};
+
+const isRealLocation = (u) => {
+    if (!u || typeof u !== 'object') return false;
+    const uid = String(u.id || '').trim().toLowerCase();
+    const ucode = String(u.code || '').trim().toUpperCase();
+    return uid !== 'mgmt' && ucode !== 'MGMT';
+};
+
+const formatUnitDisplayName = (u) => {
+    if (!u) return '';
+    const code = String(u.code || '').trim().toUpperCase();
+    const name = String(u.name || u.id || '').trim();
+    if (!code) return name;
+    if (name.toUpperCase().startsWith(`${code} ·`) || name.toUpperCase().startsWith(`${code} -`) || name.toUpperCase() === code) {
+        return name;
+    }
+    return `${code} · ${name}`;
+};
+
+const formatShortDate = (dateStr) => {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return String(dateStr);
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const getTodayISO = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
+const getLiveGroups = () => {
+    const db = getDB();
+    const live = Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
+        ? window.businessGroupsList
+        : (Array.isArray(db.business_groups) && db.business_groups.length > 0 ? db.business_groups : FALLBACK_GROUPS);
+    return live.filter(g => g && !g.deleted_at);
+};
+
+const getLiveUnits = () => {
+    const db = getDB();
+    const raw = Array.isArray(window.businessLocationsList) && window.businessLocationsList.length > 0
+        ? window.businessLocationsList
+        : (db.units || []);
+    return raw.filter(isRealLocation);
+};
+
+const resolveUnitGroupId = (unit) => {
+    if (!unit) return 'ORG_RESTAURANT';
+    return unit.group_id || unit.groupId || unit.org_code || unit.orgCode || 'ORG_RESTAURANT';
+};
+
+const unitMatchesGroup = (unit, groupFilter) => {
+    if (!groupFilter || groupFilter === 'ALL') return true;
+    const gId = resolveUnitGroupId(unit);
+    const uOrg = unit.org_code || unit.orgCode || '';
+    const uGroupCode = unit.group_code || unit.groupCode || '';
+    if (gId === groupFilter || uOrg === groupFilter || uGroupCode === groupFilter) return true;
+    const grp = getLiveGroups().find(g => g.id === groupFilter || g.code === groupFilter);
+    if (!grp) return false;
+    return gId === grp.id || uOrg === grp.id || uGroupCode === grp.code;
+};
+
+const getGroupColorStyles = (colorToken, isManagement) => {
+    if (isManagement || colorToken === 'navy') return { bg: 'var(--navy)', fg: '#fbbf24', border: 'rgba(217, 119, 6, 0.35)' };
+    if (colorToken === 'gold' || colorToken === 'amber') return { bg: '#b45309', fg: '#ffffff', border: '#d97706' };
+    if (colorToken === 'emerald') return { bg: '#0f766e', fg: '#ffffff', border: '#14b8a6' };
+    return { bg: '#334155', fg: '#ffffff', border: '#475569' };
 };
 
 const ensureBranchesBootData = () => {
@@ -35,12 +118,41 @@ const ensureBranchesBootData = () => {
 window.fetchBranchesFleetData = async (manual = true) => {
     window._branchesFleetLoading = true;
     try {
-        const [telRes, gpRes, driftRes, flagsRes] = await Promise.allSettled([
+        const [groupsRes, unitsRes, telRes, gpRes, driftRes, flagsRes] = await Promise.allSettled([
+            fetch('/api/business/groups', { headers: authHeaders() }),
+            fetch('/api/business/units', { headers: authHeaders() }),
             fetch('/api/business/telemetry/config-state', { headers: authHeaders() }),
             fetch('/api/business/fleet/golden-profile', { headers: authHeaders() }),
             fetch('/api/business/fleet/drift-report', { headers: authHeaders() }),
             fetch('/api/business/feature-flags', { headers: authHeaders() })
         ]);
+
+        const db = getDB();
+
+        if (groupsRes.status === 'fulfilled' && groupsRes.value.ok) {
+            const json = await groupsRes.value.json();
+            const list = Array.isArray(json.data) ? json.data : (Array.isArray(json.groups) ? json.groups : null);
+            if (Array.isArray(list)) {
+                window.businessGroupsList = list;
+                db.business_groups = list;
+                if (LAST_SYNC_STATE) {
+                    LAST_SYNC_STATE.business_groups = JSON.parse(JSON.stringify(list));
+                }
+            }
+        }
+
+        if (unitsRes.status === 'fulfilled' && unitsRes.value.ok) {
+            const json = await unitsRes.value.json();
+            const list = Array.isArray(json.data) ? json.data : (Array.isArray(json.units) ? json.units : null);
+            if (Array.isArray(list)) {
+                const filteredUnits = list.filter(isRealLocation);
+                window.businessLocationsList = filteredUnits;
+                db.units = filteredUnits;
+                if (LAST_SYNC_STATE) {
+                    LAST_SYNC_STATE.units = JSON.parse(JSON.stringify(filteredUnits));
+                }
+            }
+        }
 
         if (telRes.status === 'fulfilled' && telRes.value.ok) {
             const json = await telRes.value.json();
@@ -60,13 +172,14 @@ window.fetchBranchesFleetData = async (manual = true) => {
         }
 
         window._branchesFleetLoadedAt = Date.now();
-        if (manual) showToast('Fleet telemetry & configuration state refreshed', 'success');
+        if (manual) showToast('Business groups, locations & fleet telemetry refreshed', 'success');
     } catch (e) {
         if (manual) showToast('Unable to refresh fleet telemetry', 'error');
     } finally {
         window._branchesFleetLoading = false;
-        if (window.activeTab === 'branches' && window.renderTabContentDOM) {
-            window.renderTabContentDOM();
+        if (window.currentTab === 'branches') {
+            if (window.render) window.render();
+            else if (window.renderTabContentDOM) window.renderTabContentDOM();
         }
     }
 };
@@ -74,23 +187,34 @@ window.fetchBranchesFleetData = async (manual = true) => {
 export const renderBranchesTab = () => {
     ensureBranchesBootData();
 
-    const db = getDB();
     const icons = getIcons();
-    const allUnits = db.units || [];
+    const groups = getLiveGroups();
+    const allUnits = getLiveUnits();
 
-    const orgScope = window.activeOrgScope || 'ALL';
+    const globalOrgScope = window.activeOrgScope || 'ALL';
     const branchScope = window.activeBranchScope || 'ALL';
+    const localGroupFilter = window.branchesGroupFilter || 'ALL';
+    const activeGroupFilter = localGroupFilter !== 'ALL' ? localGroupFilter : globalOrgScope;
+    const locationSearch = (window.branchesLocationSearch || '').trim().toLowerCase();
+    const viewMode = window.branchesViewMode === 'table' ? 'table' : 'card';
 
     const units = allUnits.filter(u => {
-        const uOrg = u.org_code || u.orgCode || 'ORG_RESTAURANT';
-        if (orgScope !== 'ALL' && uOrg !== orgScope) return false;
+        if (activeGroupFilter !== 'ALL' && !unitMatchesGroup(u, activeGroupFilter)) return false;
         if (branchScope !== 'ALL' && u.id !== branchScope) return false;
+        if (locationSearch) {
+            const grp = groups.find(g => g.id === resolveUnitGroupId(u) || g.code === u.group_code);
+            const hay = [
+                u.id, u.code, u.name, u.address, u.gstin, u.fssai, u.bill_prefix,
+                u.kudagu_unit_code, grp?.name, grp?.code
+            ].filter(Boolean).join(' ').toLowerCase();
+            if (!hay.includes(locationSearch)) return false;
+        }
         return true;
     });
 
     const telemetry = window.branchTelemetryState || {};
     const posture = telemetry.posture || {};
-    const fleetNodes = Array.isArray(telemetry.fleet) && telemetry.fleet.length > 0
+    const rawFleetNodes = Array.isArray(telemetry.fleet) && telemetry.fleet.length > 0
         ? telemetry.fleet
         : allUnits.map(u => ({
             id: u.id,
@@ -99,17 +223,34 @@ export const renderBranchesTab = () => {
             active: u.status !== 'INACTIVE' && u.active !== false,
             status: (u.status !== 'INACTIVE' && u.active !== false) ? 'OPERATIONAL' : 'INACTIVE'
         }));
+    const fleetNodes = rawFleetNodes.filter(isRealLocation);
 
     const goldenProfile = window.fleetGoldenProfile || null;
-    const driftReport = Array.isArray(window.fleetDriftReport) ? window.fleetDriftReport : [];
+    const driftReport = (Array.isArray(window.fleetDriftReport) ? window.fleetDriftReport : [])
+        .filter(d => String(d.branch_id || d.unit_id || '').toLowerCase() !== 'mgmt');
     const featureFlags = Array.isArray(window.fleetFeatureFlags) ? window.fleetFeatureFlags : [];
 
-    const operationalCount = units.filter(u => u.status !== 'INACTIVE' && u.active !== false).length;
+    const activeGroupsCount = groups.filter(g => g.active !== false).length;
+    const operationalCount = allUnits.filter(u => u.status !== 'INACTIVE' && u.active !== false).length;
+    const kudaguCount = allUnits.filter(u => (u.has_kudagu_addon ?? u.hasKudaguAddon ?? true) || Boolean(u.kudagu_unit_code || u.kudaguUnitCode)).length;
+    const cateringAddonCount = allUnits.filter(u => Boolean(u.has_catering_addon ?? u.hasCateringAddon)).length;
+    const totalActivePos = allUnits.reduce((sum, u) => sum + Number(u.active_pos_count || 0), 0);
     const driftedBranches = driftReport.filter(d => d.drift_detected);
     const enabledFlagsCount = featureFlags.filter(f => f.is_enabled).length;
 
     const getDriftForUnit = (unitId) =>
         driftReport.find(d => d.branch_id === unitId || d.unit_id === unitId);
+
+    const getGroupForUnit = (unit) => {
+        const gid = resolveUnitGroupId(unit);
+        return groups.find(g => g.id === gid || g.code === gid || g.code === unit.group_code) || null;
+    };
+
+    const getGroupLocationCount = (group) => {
+        if (typeof group.active_location_count === 'number') return group.active_location_count;
+        if (typeof group.location_count === 'number') return group.location_count;
+        return allUnits.filter(u => unitMatchesGroup(u, group.id) && u.active !== false && u.status !== 'INACTIVE').length;
+    };
 
     const renderFlagsTableRows = (flags) => {
         if (!flags.length) {
@@ -151,16 +292,20 @@ export const renderBranchesTab = () => {
         }).join('');
     };
 
+    const activeFilterGroupObj = activeGroupFilter !== 'ALL'
+        ? groups.find(g => g.id === activeGroupFilter || g.code === activeGroupFilter)
+        : null;
+
     return `
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Business Locations &amp; Fleet Governance</h1>
-                    <p>Manage branch units, live telemetry heartbeats, golden config drift, and rollout feature flags.</p>
+                    <h1>Business Group &amp; Location</h1>
+                    <p>Manage parent Business Groups (including Nantha Ventures MGMT), physical Locations &amp; Unit Codes, WEF governance, and fleet telemetry.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.fetchBranchesFleetData(true)">
-                        ${icons.refresh} Refresh Fleet
+                        ${icons.refresh} Refresh
                     </button>
                     <button type="button" class="btn btn-secondary" onclick="window.openFeatureFlagsDrawer()">
                         ${icons.flag} Feature Flags (${enabledFlagsCount}/${featureFlags.length})
@@ -168,84 +313,430 @@ export const renderBranchesTab = () => {
                     <button type="button" class="btn btn-secondary" onclick="window.triggerFleetDriftScan()">
                         ${icons.shield} Run Drift Scan
                     </button>
+                    <button type="button" class="btn btn-secondary" onclick="window.openGroupModal('add')">
+                        ${icons.plus} Add Business Group
+                    </button>
                     <button type="button" class="btn btn-primary" onclick="window.openBranchModal('add')">
-                        ${icons.plus} Add Business Location
+                        ${icons.plus} Add Location
                     </button>
                 </div>
             </div>
 
-            ${(orgScope !== 'ALL' || branchScope !== 'ALL') ? `
+            ${(globalOrgScope !== 'ALL' || branchScope !== 'ALL' || localGroupFilter !== 'ALL') ? `
                 <div style="margin-bottom: 16px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--accent-light); border: 1px solid var(--gold-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
                     <span style="font-size: 12.5px; color: var(--text-primary); font-weight: 600;">
-                        Global Scope Filter Active: Showing <strong>${units.length}</strong> of ${allUnits.length} locations
-                        (${escapeHTML(orgScope !== 'ALL' ? orgScope : 'All Divisions')} · ${escapeHTML(branchScope !== 'ALL' ? branchScope : 'All Branches')})
+                        Scope Filter Active: Showing <strong>${units.length}</strong> of ${allUnits.length} physical locations
+                        (${escapeHTML(activeFilterGroupObj ? `${activeFilterGroupObj.name} [${activeFilterGroupObj.code}]` : 'All Groups')} · ${escapeHTML(branchScope !== 'ALL' ? branchScope : 'All Locations')})
                     </span>
-                    <button type="button" class="btn btn-sm btn-secondary" onclick="if(window.setOrgScope) window.setOrgScope('ALL'); if(window.setBranchScope) window.setBranchScope('ALL');">
-                        Clear Global Scope
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.clearAllBranchFilters()">
+                        Clear Scope Filter
                     </button>
                 </div>
             ` : ''}
 
-            <!-- 4-Col Telemetry & Fleet KPI Strip -->
+            <!-- 4-Col KPI Stamp Strip -->
             <div class="kpi-stamp-strip">
                 <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon">${icons.branch}</div>
+                    <div class="kpi-stamp-icon">${icons.overview}</div>
                     <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums">${operationalCount} / ${units.length}</div>
-                        <div class="kpi-stamp-label">Operational Branches</div>
+                        <div class="kpi-stamp-val tabular-nums">${activeGroupsCount} / ${groups.length}</div>
+                        <div class="kpi-stamp-label">Total Business Groups</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon" style="background: var(--success-bg); color: var(--success); border-color: var(--success-border);">${icons.activity}</div>
+                    <div class="kpi-stamp-icon" style="background: var(--success-bg); color: var(--success); border-color: var(--success-border);">${icons.branch}</div>
                     <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums">${posture.db_latency_ms != null ? `${escapeHTML(posture.db_latency_ms)} ms` : 'Live'}</div>
-                        <div class="kpi-stamp-label">Telemetry Probe Latency</div>
+                        <div class="kpi-stamp-val tabular-nums">${operationalCount} / ${allUnits.length}</div>
+                        <div class="kpi-stamp-label">Active Locations (Excl. MGMT)</div>
+                    </div>
+                </div>
+                <div class="kpi-stamp-card">
+                    <div class="kpi-stamp-icon">${icons.billing}</div>
+                    <div class="kpi-stamp-meta">
+                        <div class="kpi-stamp-val tabular-nums">${kudaguCount} <span style="font-size: 13px; font-weight: 600; color: var(--text-muted);">· ${cateringAddonCount} Cat</span></div>
+                        <div class="kpi-stamp-label">Kudagu Co-Located / Add-Ons</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
                     <div class="kpi-stamp-icon">${icons.shield}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums" style="color: ${driftedBranches.length > 0 ? 'var(--warning-text)' : 'var(--success-text)'};">
-                            ${driftReport.length > 0 ? `${driftedBranches.length} Drifted` : 'Aligned'}
+                            ${totalActivePos} POS · ${driftedBranches.length > 0 ? `${driftedBranches.length} Drift` : 'Aligned'}
                         </div>
-                        <div class="kpi-stamp-label">Fleet Config Drift (${driftReport.length} scanned)</div>
-                    </div>
-                </div>
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon">${icons.flag}</div>
-                    <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums">${enabledFlagsCount} / ${featureFlags.length}</div>
-                        <div class="kpi-stamp-label">Active Feature Flags</div>
+                        <div class="kpi-stamp-label">Active POS Registers / Fleet Drift</div>
                     </div>
                 </div>
             </div>
+
+            <!-- SECTION 1: BUSINESS GROUPS DIRECTORY -->
+            <div class="section-toolbar-header">
+                <div class="section-toolbar-title">
+                    <h2>Business Groups Directory</h2>
+                    <p>Corporate holding &amp; operating divisions. MGMT is strictly a Business Group and never a physical Location.</p>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="pill-btn ${activeGroupFilter === 'ALL' ? 'active' : ''}" onclick="window.setBranchesGroupFilter('ALL')">
+                        All Groups (${groups.length})
+                    </button>
+                    ${groups.map(g => `
+                        <button type="button" class="pill-btn ${activeGroupFilter === g.id || activeGroupFilter === g.code ? 'active' : ''}" onclick="window.setBranchesGroupFilter('${escapeHTML(g.id)}')">
+                            ${escapeHTML(g.code || g.id)}
+                        </button>
+                    `).join('')}
+                    <button type="button" class="btn btn-sm btn-primary" onclick="window.openGroupModal('add')">
+                        ${icons.plus} Add Business Group
+                    </button>
+                </div>
+            </div>
+
+            <div class="groups-directory-grid">
+                ${groups.length === 0 ? `
+                    <div style="grid-column: 1 / -1;">
+                        ${renderEmptyState('No Business Groups configured', 'Create your first Business Group such as Nantha Ventures (MGMT) or Nathi Hospitality.', `<button type="button" class="btn btn-sm btn-primary" onclick="window.openGroupModal('add')">${icons.plus} Add Business Group</button>`)}
+                    </div>
+                ` : groups.map(group => {
+                    const gId = String(group.id || '');
+                    const safeGId = escapeHTML(gId);
+                    const gCode = String(group.code || gId).toUpperCase();
+                    const isMgmt = Boolean(group.is_management || gCode === 'MGMT');
+                    const isActive = group.active !== false;
+                    const isSelected = activeGroupFilter === gId || activeGroupFilter === gCode;
+                    const locCount = getGroupLocationCount(group);
+                    const style = getGroupColorStyles(group.color_token, isMgmt);
+                    const pendingUpdate = group.pending_update || null;
+
+                    return `
+                        <div class="group-directory-card ${isSelected ? 'selected' : ''}">
+                            <div>
+                                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px;">
+                                    <div style="min-width: 0;">
+                                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
+                                            <span class="group-code-badge" style="background: ${style.bg}; color: ${style.fg}; border-color: ${style.border};">
+                                                ${escapeHTML(gCode)}
+                                            </span>
+                                            ${isMgmt ? '<span class="status-badge" style="font-size: 10px; padding: 1px 7px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Corporate Holding</span>' : ''}
+                                            <span class="status-badge" style="font-size: 10px; padding: 1px 7px; background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
+                                                ${escapeHTML(group.group_type || 'OPERATING')}
+                                            </span>
+                                        </div>
+                                        <h3 style="margin: 0; font-family: var(--font-heading); font-size: 15.5px; font-weight: 700; color: var(--text-primary);">
+                                            ${escapeHTML(group.name || gId)}
+                                        </h3>
+                                    </div>
+                                    <span class="status-badge ${isActive ? 'badge-active' : 'badge-danger'}" style="flex-shrink: 0;">
+                                        ${isActive ? 'Active' : 'Inactive'}
+                                    </span>
+                                </div>
+
+                                ${pendingUpdate ? `
+                                    <div style="margin-bottom: 10px;">
+                                        <span class="wef-pending-badge" style="cursor: pointer;" onclick="window.openEntityHistoryDrawer('BUSINESS_GROUP', '${safeGId}', '${escapeHTML(group.name || gId)}')" title="Click to inspect scheduled change">
+                                            Pending WEF · ${escapeHTML(formatShortDate(pendingUpdate.wef_date))}
+                                        </span>
+                                    </div>
+                                ` : ''}
+
+                                <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                                    <div>
+                                        <span style="color: var(--text-muted); display: block; font-size: 10.5px;">Legal Entity</span>
+                                        <strong style="color: var(--text-primary);">${escapeHTML(group.legal_entity || group.name || '-')}</strong>
+                                    </div>
+                                    <div>
+                                        <span style="color: var(--text-muted); display: block; font-size: 10.5px;">Default Bill Prefix</span>
+                                        <strong class="code-mono" style="color: var(--text-primary);">${escapeHTML(group.default_bill_prefix || '-')}</strong>
+                                    </div>
+                                    <div>
+                                        <span style="color: var(--text-muted); display: block; font-size: 10.5px;">Active Locations</span>
+                                        <strong class="tabular-nums" style="color: var(--text-primary);">${locCount}</strong>
+                                    </div>
+                                    <div>
+                                        <span style="color: var(--text-muted); display: block; font-size: 10.5px;">GSTIN</span>
+                                        <strong class="code-mono" style="color: var(--text-primary);">${escapeHTML(group.gstin || 'Per Location')}</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border-light); flex-wrap: wrap;">
+                                <button type="button" class="btn btn-sm ${isSelected ? 'btn-gold' : 'btn-secondary'}" onclick="window.setBranchesGroupFilter('${isSelected ? 'ALL' : safeGId}')">
+                                    ${icons.filter} ${isSelected ? 'Filtered' : 'Filter Locations'}
+                                </button>
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openGroupModal('edit', '${safeGId}')">
+                                        Edit
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openEntityHistoryDrawer('BUSINESS_GROUP', '${safeGId}', '${escapeHTML(group.name || gId)}')">
+                                        History
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-secondary" style="color: ${isActive ? 'var(--warning-text)' : 'var(--success-text)'};" onclick="window.toggleGroupStatus('${safeGId}', ${!isActive})">
+                                        ${isActive ? 'Deactivate' : 'Activate'}
+                                    </button>
+                                    ${!isMgmt ? `
+                                        <button type="button" class="btn btn-sm btn-secondary" style="color: var(--danger);" onclick="window.deleteBusinessGroup('${safeGId}')" title="Delete Business Group">
+                                            ${icons.trash}
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+
+            <!-- SECTION 2: LOCATIONS & UNIT CODES REGISTRY -->
+            <div class="section-toolbar-header" style="margin-top: 8px;">
+                <div class="section-toolbar-title">
+                    <h2>
+                        Locations &amp; Unit Codes Registry
+                        <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border); font-size: 11px;">
+                            ${units.length} of ${allUnits.length}
+                        </span>
+                    </h2>
+                    <p>Physical operating branches indexed by Unit Code (e.g., U11, U12, UK01) and mapped to a parent Business Group.</p>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <div style="position: relative; width: 220px;">
+                        <span style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); display: inline-flex; pointer-events: none;">${icons.search}</span>
+                        <input type="text" id="branches-location-search" class="form-input" style="padding-left: 32px; padding-top: 6px; padding-bottom: 6px; font-size: 12.5px;" placeholder="Filter Unit Code or name..." value="${escapeHTML(window.branchesLocationSearch || '')}" oninput="window.setBranchesLocationSearch(this.value)">
+                    </div>
+                    <div class="view-mode-toggle" role="group" aria-label="Locations View Toggle">
+                        <button type="button" class="view-mode-btn ${viewMode === 'card' ? 'active' : ''}" onclick="window.setBranchesViewMode('card')">
+                            ${icons.overview} Card View
+                        </button>
+                        <button type="button" class="view-mode-btn ${viewMode === 'table' ? 'active' : ''}" onclick="window.setBranchesViewMode('table')">
+                            ${icons.columns} Table View
+                        </button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="window.openBranchModal('add')">
+                        ${icons.plus} Add Location
+                    </button>
+                </div>
+            </div>
+
+            ${units.length === 0 ? `
+                <div style="margin-bottom: 24px;">
+                    ${renderEmptyState(
+                        'No physical locations match the current filter',
+                        'Adjust your Business Group filter or search query, or add a new physical Location with a Unit Code (MGMT is reserved for Business Groups).',
+                        `<button type="button" class="btn btn-sm btn-secondary" onclick="window.clearAllBranchFilters()">Reset Filters</button>
+                         <button type="button" class="btn btn-sm btn-primary" onclick="window.openBranchModal('add')">${icons.plus} Add Location</button>`
+                    )}
+                </div>
+            ` : viewMode === 'table' ? `
+                <div class="bento-card" style="margin-bottom: 24px;">
+                    <div style="overflow-x: auto;">
+                        <table class="corp-table">
+                            <thead>
+                                <tr>
+                                    <th>Unit Code &amp; Location</th>
+                                    <th>Business Group</th>
+                                    <th>Prefix &amp; Kudagu</th>
+                                    <th>GSTIN / FSSAI</th>
+                                    <th>Capacity / Geofence</th>
+                                    <th>Status &amp; WEF</th>
+                                    <th style="text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${units.map(unit => {
+                                    const isActive = unit.status !== 'INACTIVE' && unit.active !== false;
+                                    const safeUnitId = escapeHTML(unit.id);
+                                    const uCode = String(unit.code || unit.id || '').toUpperCase();
+                                    const grp = getGroupForUnit(unit);
+                                    const divName = unit.group_name || grp?.name || unit.division_name || unit.divisionName || 'Nathi Hospitality';
+                                    const billPrefix = unit.bill_prefix || unit.billPrefix || grp?.default_bill_prefix || 'SNR-';
+                                    const kudaguCode = unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01';
+                                    const driftRow = getDriftForUnit(unit.id);
+                                    const pendingUpdate = unit.pending_update || null;
+                                    const displayLabel = formatUnitDisplayName(unit);
+
+                                    return `
+                                        <tr>
+                                            <td>
+                                                <div style="display: flex; align-items: center; gap: 8px;">
+                                                    <span class="unit-code-badge">${escapeHTML(uCode)}</span>
+                                                    <div>
+                                                        <div style="font-weight: 700; color: var(--text-primary);">${escapeHTML(displayLabel)}</div>
+                                                        <div style="font-size: 11px; color: var(--text-muted);">${escapeHTML(unit.address || 'Address not configured')}</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-primary); border: 1px solid var(--border);">
+                                                    ${escapeHTML(divName)}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div class="code-mono" style="font-size: 12px; font-weight: 700; color: var(--text-primary);">${escapeHTML(billPrefix)}</div>
+                                                <div style="font-size: 11px; color: var(--accent);">Kudagu: ${escapeHTML(kudaguCode)}</div>
+                                            </td>
+                                            <td>
+                                                <div class="code-mono" style="font-size: 11.5px; color: var(--text-primary);">${escapeHTML(unit.gstin || '-')}</div>
+                                                <div class="code-mono" style="font-size: 11px; color: var(--text-muted);">${escapeHTML(unit.fssai || '-')}</div>
+                                            </td>
+                                            <td class="tabular-nums">
+                                                <div><strong>${escapeHTML(unit.tableCount || unit.table_count || 12)}</strong> Tables</div>
+                                                <div style="font-size: 11px; color: var(--text-muted);">${escapeHTML(unit.geofenceRadius || unit.geofence_radius || 150)}m geofence</div>
+                                            </td>
+                                            <td>
+                                                <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">
+                                                    <span class="status-badge ${isActive ? 'badge-active' : 'badge-danger'}">${isActive ? 'Operational' : 'Inactive'}</span>
+                                                    ${pendingUpdate ? `<span class="wef-pending-badge">Pending WEF · ${escapeHTML(formatShortDate(pendingUpdate.wef_date))}</span>` : ''}
+                                                    ${driftRow ? `<span class="status-badge ${driftRow.drift_detected ? 'badge-warning' : 'badge-active'}" style="font-size: 10px; padding: 1px 6px;">${driftRow.drift_detected ? 'Config Drift' : 'Golden Sync'}</span>` : ''}
+                                                </div>
+                                            </td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.openBranchModal('edit', '${safeUnitId}')">Edit</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.openDateTrackModal('${safeUnitId}')">Date Track</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">History</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.inspectUnitFleetDrift('${safeUnitId}')">Drift</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px; color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
+                                                    ${isActive ? 'Deactivate' : 'Activate'}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            ` : `
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px; margin-bottom: 24px;">
+                    ${units.map(unit => {
+                        const isActive = unit.status !== 'INACTIVE' && unit.active !== false;
+                        const uCode = String(unit.code || unit.id || '').toUpperCase();
+                        const grp = getGroupForUnit(unit);
+                        const orgCode = resolveUnitGroupId(unit);
+                        const divName = unit.group_name || grp?.name || unit.division_name || unit.divisionName || 'Nathi Hospitality';
+                        const billPrefix = unit.bill_prefix || unit.billPrefix || grp?.default_bill_prefix || 'SNR-';
+                        const kudaguCode = unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01';
+                        const hasCatAddon = unit.has_catering_addon ?? unit.hasCateringAddon ?? false;
+                        const hasKudAddon = unit.has_kudagu_addon ?? unit.hasKudaguAddon ?? true;
+                        const startDate = unit.operating_start_date || unit.operatingStartDate || '2024-01-01';
+                        const endDate = unit.operating_end_date || unit.operatingEndDate || '';
+                        const driftRow = getDriftForUnit(unit.id);
+                        const pendingUpdate = unit.pending_update || null;
+                        const safeUnitId = escapeHTML(unit.id);
+                        const displayLabel = formatUnitDisplayName(unit);
+                        const grpStyle = getGroupColorStyles(grp?.color_token, grp?.is_management);
+
+                        return `
+                            <div class="bento-card">
+                                <div class="bento-card-body" style="display: flex; flex-direction: column; justify-content: space-between; padding: 20px;">
+                                    <div>
+                                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px;">
+                                            <div style="min-width: 0;">
+                                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                                    <span class="unit-code-badge">${escapeHTML(uCode)}</span>
+                                                    <h3 style="margin: 0; font-family: var(--font-heading); font-size: 15.5px; font-weight: 700; color: var(--text-primary);">${escapeHTML(displayLabel)}</h3>
+                                                </div>
+                                                <div style="display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+                                                    <span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: ${grpStyle.bg}; color: ${grpStyle.fg}; border: 1px solid ${grpStyle.border};">
+                                                        ${escapeHTML(divName)}
+                                                    </span>
+                                                    <span class="code-mono" style="font-size: 11px; font-family: monospace; color: var(--text-muted); font-weight: 600;">Prefix: ${escapeHTML(billPrefix)}</span>
+                                                    <span style="font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Kudagu: ${escapeHTML(kudaguCode)}</span>
+                                                    ${hasCatAddon ? '<span class="status-badge badge-warning" style="font-size: 10px; padding: 1px 6px;">+ Catering</span>' : ''}
+                                                    ${hasKudAddon ? '<span class="status-badge" style="font-size: 10px; padding: 1px 6px; background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border);">+ Kudagu</span>' : ''}
+                                                </div>
+                                            </div>
+                                            <div style="text-align: right; flex-shrink: 0;">
+                                                <span class="status-badge ${isActive ? 'badge-active' : 'badge-danger'}">
+                                                    ${isActive ? 'Operational' : 'Inactive'}
+                                                </span>
+                                                ${pendingUpdate ? `
+                                                    <div style="margin-top: 4px;">
+                                                        <span class="wef-pending-badge" style="cursor: pointer;" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">
+                                                            Pending WEF · ${escapeHTML(formatShortDate(pendingUpdate.wef_date))}
+                                                        </span>
+                                                    </div>
+                                                ` : ''}
+                                                ${driftRow ? `
+                                                    <div style="margin-top: 4px;">
+                                                        <span class="status-badge ${driftRow.drift_detected ? 'badge-warning' : 'badge-active'}" style="font-size: 10px; padding: 1px 7px;">
+                                                            ${driftRow.drift_detected ? 'Config Drift' : 'Golden Sync'}
+                                                        </span>
+                                                    </div>
+                                                ` : ''}
+                                                <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px; font-weight: 600;">
+                                                    Track: ${escapeHTML(startDate)} &rarr; ${escapeHTML(endDate || 'Active')}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.45;">
+                                            ${escapeHTML(unit.address || 'Address not configured')}
+                                        </p>
+
+                                        <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; font-size: 12.5px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px;">
+                                            <div><span style="color: var(--text-muted);">GSTIN:</span> <strong class="code-mono" style="font-family: monospace; color: var(--text-primary);">${escapeHTML(unit.gstin || '-')}</strong></div>
+                                            <div><span style="color: var(--text-muted);">FSSAI:</span> <strong class="code-mono" style="font-family: monospace; color: var(--text-primary);">${escapeHTML(unit.fssai || '-')}</strong></div>
+                                            <div><span style="color: var(--text-muted);">Table Capacity:</span> <strong class="tabular-nums" style="color: var(--text-primary);">${escapeHTML(unit.tableCount || unit.table_count || 12)}</strong></div>
+                                            <div><span style="color: var(--text-muted);">Contact:</span> <strong style="color: var(--text-primary);">${escapeHTML(unit.phone || '-')}</strong></div>
+                                        </div>
+
+                                        <div style="font-size: 12px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+                                            <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                                ${icons.branch}
+                                                <span>Geofence: <strong class="tabular-nums" style="color: var(--text-primary);">${escapeHTML(unit.geofenceRadius || unit.geofence_radius || 150)}m</strong></span>
+                                            </span>
+                                            <span class="tabular-nums" style="font-size: 11.5px;">
+                                                POS Online: <strong style="color: var(--text-primary);">${escapeHTML(unit.active_pos_count ?? 0)}</strong>
+                                                &middot; Staff: <strong style="color: var(--text-primary);">${escapeHTML(unit.staff_count ?? 0)}</strong>
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <div style="display: flex; justify-content: flex-end; gap: 6px; margin-top: 16px; border-top: 1px solid var(--border-light); padding-top: 14px; flex-wrap: wrap;">
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openBranchModal('edit', '${safeUnitId}')">
+                                            Edit
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDateTrackModal('${safeUnitId}')">
+                                            Date Track
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">
+                                            History
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectUnitFleetDrift('${safeUnitId}')">
+                                            Fleet Drift
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" style="color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
+                                            ${isActive ? 'Deactivate' : 'Activate'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `}
 
             <!-- Live Branch Status & Heartbeat Strip (Tremor Uptime Tracker) -->
             <div class="bento-card" style="margin-bottom: 24px;">
                 <div class="bento-card-header">
                     <div>
-                        <h3>Live Branch Telemetry &amp; Heartbeat Strip</h3>
+                        <h3>Live Location Telemetry &amp; Heartbeat Strip</h3>
                         <div class="bento-card-subtitle">
                             Real-time node status from telemetry config-state · ${escapeHTML(posture.active_sessions ?? 1)} active session(s) · ${escapeHTML(posture.ws_connections ?? 0)} WebSocket node(s)
                         </div>
                     </div>
                     <span class="status-badge ${operationalCount > 0 ? 'badge-active' : 'badge-warning'}">
                         <span class="pulse-indicator"></span>
-                        ${operationalCount}/${units.length} Online
+                        ${operationalCount}/${allUnits.length} Online
                     </span>
                 </div>
                 <div class="bento-card-body">
-                    <div class="uptime-tracker" style="margin-bottom: 12px;" title="Live branch operational heartbeat bars">
+                    <div class="uptime-tracker" style="margin-bottom: 12px;" title="Live location operational heartbeat bars">
                         ${fleetNodes.length === 0 ? '<div class="uptime-bar idle"></div>' : fleetNodes.map(node => `
                             <div class="uptime-bar ${node.active ? 'ok' : 'down'}"
-                                 title="${escapeHTML(node.name || node.id)} (${escapeHTML(node.status || (node.active ? 'OPERATIONAL' : 'INACTIVE'))})"
+                                 title="${escapeHTML(formatUnitDisplayName(node))} (${escapeHTML(node.status || (node.active ? 'OPERATIONAL' : 'INACTIVE'))})"
                                  onclick="window.inspectBranchTelemetry('${escapeHTML(node.id)}')"></div>
                         `).join('')}
                     </div>
                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
                         ${fleetNodes.map(node => `
                             <span class="status-badge ${node.active ? 'badge-active' : 'badge-danger'}" style="font-size: 11px; cursor: pointer;" onclick="window.inspectBranchTelemetry('${escapeHTML(node.id)}')">
-                                ${escapeHTML(node.code || node.id)}: ${escapeHTML(node.name || node.id)}
+                                ${escapeHTML(formatUnitDisplayName(node))}
                             </span>
                         `).join('')}
                     </div>
@@ -254,13 +745,12 @@ export const renderBranchesTab = () => {
 
             <!-- Fleet Golden Profile, Config Drift & Feature Flags Bento Grid -->
             <div class="bento-grid">
-                <!-- Left (col-span-6): Golden Profile & Config Drift -->
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
                         <div>
                             <h3>Fleet Golden Profile &amp; Config Drift</h3>
                             <div class="bento-card-subtitle">
-                                ${goldenProfile ? `Baseline: ${escapeHTML(goldenProfile.profile_name || 'default')} (v${escapeHTML(goldenProfile.version ?? 1)})` : 'Baseline golden configuration profile & branch drift audit'}
+                                ${goldenProfile ? `Baseline: ${escapeHTML(goldenProfile.profile_name || 'default')} (v${escapeHTML(goldenProfile.version ?? 1)})` : 'Baseline golden configuration profile & location drift audit'}
                             </div>
                         </div>
                         <div style="display: flex; gap: 6px;">
@@ -289,7 +779,7 @@ export const renderBranchesTab = () => {
                             <table class="corp-table">
                                 <thead>
                                     <tr>
-                                        <th>Branch Node</th>
+                                        <th>Location Node</th>
                                         <th>Drift State</th>
                                         <th>Last Scanned</th>
                                         <th style="text-align: right;">Action</th>
@@ -301,7 +791,7 @@ export const renderBranchesTab = () => {
                                             <td colspan="4" style="padding: 18px;">
                                                 ${renderEmptyState(
                                                     'No fleet drift snapshots yet',
-                                                    'Run a fleet scan to compare branch configurations against the Golden Profile.',
+                                                    'Run a fleet scan to compare location configurations against the Golden Profile.',
                                                     `<button type="button" class="btn btn-sm btn-primary" onclick="window.triggerFleetDriftScan()">Run Fleet Scan</button>`
                                                 )}
                                             </td>
@@ -333,7 +823,6 @@ export const renderBranchesTab = () => {
                     </div>
                 </div>
 
-                <!-- Right (col-span-6): Feature Flags Matrix -->
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
                         <div>
@@ -361,106 +850,48 @@ export const renderBranchesTab = () => {
                     </div>
                 </div>
             </div>
-
-            <!-- Branch Location Cards Grid -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px;">
-                ${units.length === 0 ? `
-                    <div style="grid-column: 1 / -1;">
-                        ${renderEmptyState(
-                            'No business locations match the current scope',
-                            'Adjust the global Organization/Branch scope selector or add a new branch location.',
-                            `<button type="button" class="btn btn-sm btn-primary" onclick="window.openBranchModal('add')">${icons.plus} Add Business Location</button>`
-                        )}
-                    </div>
-                ` : units.map(unit => {
-                    const isActive = unit.status !== 'INACTIVE' && unit.active !== false;
-                    const orgCode = unit.org_code || unit.orgCode || 'ORG_RESTAURANT';
-                    const divName = unit.division_name || unit.divisionName || (orgCode === 'ORG_KUDAGU' ? 'Kudagu Coffee' : orgCode === 'ORG_DHABA' ? 'Sri Nathi Dhaba' : orgCode === 'ORG_CATERING' ? 'Sri Nathi Catering Services' : 'Sri Nathi Restaurant');
-                    const billPrefix = unit.bill_prefix || unit.billPrefix || (orgCode === 'ORG_KUDAGU' ? 'KCF-' : orgCode === 'ORG_DHABA' ? 'SND-' : orgCode === 'ORG_CATERING' ? 'SNC-' : 'SNR-');
-                    const kudaguCode = unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01';
-                    const hasCatAddon = unit.has_catering_addon ?? unit.hasCateringAddon ?? false;
-                    const hasKudAddon = unit.has_kudagu_addon ?? unit.hasKudaguAddon ?? true;
-                    const startDate = unit.operating_start_date || unit.operatingStartDate || '2024-01-01';
-                    const endDate = unit.operating_end_date || unit.operatingEndDate || '';
-                    const driftRow = getDriftForUnit(unit.id);
-                    const safeUnitId = escapeHTML(unit.id);
-
-                    return `
-                        <div class="bento-card">
-                            <div class="bento-card-body" style="display: flex; flex-direction: column; justify-content: space-between; padding: 22px;">
-                                <div>
-                                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px;">
-                                        <div>
-                                            <h3 style="margin: 0; font-family: var(--font-heading); font-size: 16px; font-weight: 700; color: var(--text-primary);">${escapeHTML(unit.name || 'Branch Unit')}</h3>
-                                            <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap;">
-                                                <span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: ${orgCode === 'ORG_KUDAGU' ? '#3e2723' : orgCode === 'ORG_DHABA' ? '#c2410c' : orgCode === 'ORG_CATERING' ? '#b45309' : '#0f766e'}; color: #ffffff;">
-                                                    ${escapeHTML(divName)}
-                                                </span>
-                                                <span class="code-mono" style="font-size: 11px; font-family: monospace; color: var(--text-muted); font-weight: 600;">Prefix: ${escapeHTML(billPrefix)}</span>
-                                                <span style="font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Kudagu Unit: ${escapeHTML(kudaguCode)}</span>
-                                                ${hasCatAddon ? '<span class="status-badge badge-warning" style="font-size: 10px; padding: 1px 6px;">+ Catering Add-On</span>' : ''}
-                                                ${hasKudAddon ? '<span class="status-badge" style="font-size: 10px; padding: 1px 6px; background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border);">+ Kudagu Add-On</span>' : ''}
-                                            </div>
-                                        </div>
-                                        <div style="text-align: right; flex-shrink: 0;">
-                                            <span class="status-badge ${isActive ? 'badge-active' : 'badge-danger'}">
-                                                ${isActive ? 'Operational' : 'Inactive'}
-                                            </span>
-                                            ${driftRow ? `
-                                                <div style="margin-top: 4px;">
-                                                    <span class="status-badge ${driftRow.drift_detected ? 'badge-warning' : 'badge-active'}" style="font-size: 10px; padding: 1px 7px;">
-                                                        ${driftRow.drift_detected ? 'Config Drift' : 'Golden Sync'}
-                                                    </span>
-                                                </div>
-                                            ` : ''}
-                                            <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px; font-weight: 600;">
-                                                Date Track: ${escapeHTML(startDate)} &rarr; ${escapeHTML(endDate || 'Active')}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.45;">
-                                        ${escapeHTML(unit.address || 'Address not configured')}
-                                    </p>
-
-                                    <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; font-size: 12.5px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px;">
-                                        <div><span style="color: var(--text-muted);">GSTIN:</span> <strong class="code-mono" style="font-family: monospace; color: var(--text-primary);">${escapeHTML(unit.gstin || '-')}</strong></div>
-                                        <div><span style="color: var(--text-muted);">FSSAI:</span> <strong class="code-mono" style="font-family: monospace; color: var(--text-primary);">${escapeHTML(unit.fssai || '-')}</strong></div>
-                                        <div><span style="color: var(--text-muted);">Table Capacity:</span> <strong class="tabular-nums" style="color: var(--text-primary);">${escapeHTML(unit.tableCount || unit.table_count || 12)}</strong></div>
-                                        <div><span style="color: var(--text-muted);">Contact:</span> <strong style="color: var(--text-primary);">${escapeHTML(unit.phone || '-')}</strong></div>
-                                    </div>
-
-                                    <div style="font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;">
-                                        ${icons.branch}
-                                        <span>Geofence Radius: <strong class="tabular-nums" style="color: var(--text-primary);">${escapeHTML(unit.geofenceRadius || unit.geofence_radius || 150)} meters</strong></span>
-                                    </div>
-                                </div>
-
-                                <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; border-top: 1px solid var(--border-light); padding-top: 14px; flex-wrap: wrap;">
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDateTrackModal('${safeUnitId}')">
-                                        Date Track
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openBranchModal('edit', '${safeUnitId}')">
-                                        Edit Profile
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary" style="color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
-                                        ${isActive ? 'Deactivate' : 'Activate'}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    `;
-                }).join('')}
-            </div>
         </div>
     `;
+};
+
+// ==========================================
+// FILTER & VIEW MODE CONTROLLERS
+// ==========================================
+window.setBranchesGroupFilter = (groupId) => {
+    window.branchesGroupFilter = groupId || 'ALL';
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
+};
+
+window.setBranchesLocationSearch = (query) => {
+    window.branchesLocationSearch = query || '';
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
+    setTimeout(() => {
+        const el = document.getElementById('branches-location-search');
+        if (el) {
+            el.focus();
+            el.setSelectionRange(el.value.length, el.value.length);
+        }
+    }, 10);
+};
+
+window.setBranchesViewMode = (mode) => {
+    window.branchesViewMode = mode === 'table' ? 'table' : 'card';
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
+};
+
+window.clearAllBranchFilters = () => {
+    window.branchesGroupFilter = 'ALL';
+    window.branchesLocationSearch = '';
+    if (window.setOrgScope) window.setOrgScope('ALL');
+    if (window.setBranchScope) window.setBranchScope('ALL');
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
 };
 
 // ==========================================
 // FLEET DRIFT, TELEMETRY & FEATURE FLAGS CONTROLLERS
 // ==========================================
 window.triggerFleetDriftScan = async () => {
-    showLoading('Scanning branch fleet against Golden Profile...');
+    showLoading('Scanning location fleet against Golden Profile...');
     try {
         const res = await fetch('/api/business/fleet/scan', {
             method: 'POST',
@@ -482,7 +913,7 @@ window.triggerFleetDriftScan = async () => {
 };
 
 window.remediateBranchDrift = async (branchId) => {
-    if (!confirm(`Remediate configuration drift for branch "${branchId}" and align it with the Golden Profile?`)) return;
+    if (!confirm(`Remediate configuration drift for location "${branchId}" and align it with the Golden Profile?`)) return;
     showLoading(`Remediating drift for ${branchId}...`);
     try {
         const res = await fetch(`/api/business/fleet/remediate/${encodeURIComponent(branchId)}`, {
@@ -491,10 +922,10 @@ window.remediateBranchDrift = async (branchId) => {
         });
         const data = await res.json();
         if (res.ok && data.status === 'success') {
-            showToast(`Branch ${branchId} remediated`, 'success');
+            showToast(`Location ${branchId} remediated`, 'success');
             await window.fetchBranchesFleetData(false);
         } else {
-            showToast(data.detail || 'Failed to remediate branch drift', 'error');
+            showToast(data.detail || 'Failed to remediate location drift', 'error');
         }
     } catch (e) {
         showToast('Communication error during remediation', 'error');
@@ -528,6 +959,16 @@ window.inspectGoldenProfile = () => {
     );
 };
 
+window.inspectUnitFleetDrift = (unitId) => {
+    const report = window.fleetDriftReport || [];
+    const row = report.find(r => (r.branch_id || r.unit_id) === unitId);
+    if (row) {
+        window.inspectDriftBranch(unitId);
+    } else {
+        window.inspectBranchTelemetry(unitId);
+    }
+};
+
 window.inspectDriftBranch = (branchId) => {
     const report = window.fleetDriftReport || [];
     const row = report.find(r => (r.branch_id || r.unit_id) === branchId);
@@ -537,7 +978,7 @@ window.inspectDriftBranch = (branchId) => {
         <div style="display: flex; flex-direction: column; gap: 14px;">
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm);">
                 <div>
-                    <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Branch Node</div>
+                    <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Location Node</div>
                     <div class="code-mono" style="font-size: 15px; font-weight: 700; color: var(--text-primary);">${escapeHTML(branchId)}</div>
                 </div>
                 <span class="status-badge ${row.drift_detected ? 'badge-danger' : 'badge-active'}">
@@ -559,12 +1000,12 @@ window.inspectDriftBranch = (branchId) => {
 
 window.inspectBranchTelemetry = (unitId) => {
     const telemetry = window.branchTelemetryState || {};
-    const node = (telemetry.fleet || []).find(f => f.id === unitId) || (getDB().units || []).find(u => u.id === unitId);
+    const node = (telemetry.fleet || []).find(f => f.id === unitId) || getLiveUnits().find(u => u.id === unitId);
     if (!node) return;
     const isActive = node.active !== false && node.status !== 'INACTIVE';
 
     openSlideDrawer(
-        node.name || unitId,
+        formatUnitDisplayName(node),
         `Node ID: ${unitId}`,
         `
             <div style="display: flex; flex-direction: column; gap: 12px;">
@@ -574,7 +1015,7 @@ window.inspectBranchTelemetry = (unitId) => {
                 </div>
                 <div class="property-row">
                     <span class="property-label">Unit Code</span>
-                    <span class="code-mono" style="color: var(--text-primary);">${escapeHTML(node.code || unitId)}</span>
+                    <span class="unit-code-badge">${escapeHTML(node.code || unitId)}</span>
                 </div>
                 <div class="property-row">
                     <span class="property-label">GSTIN</span>
@@ -659,23 +1100,314 @@ window.openFeatureFlagsDrawer = async () => {
 };
 
 // ==========================================
-// PRESERVED BRANCH CRUD & DATE TRACK CONTROLLERS
+// BUSINESS GROUP MODAL & CRUD CONTROLLERS
 // ==========================================
-window.openBranchModal = (mode, branchData = null) => {
+const ensureModalOverlay = () => {
     let modalEl = document.getElementById('business-modal');
     if (!modalEl) {
         modalEl = document.createElement('div');
         modalEl.id = 'business-modal';
         modalEl.className = 'modal-overlay';
+        modalEl.onclick = (e) => {
+            if (e.target === modalEl && window.closeModal) window.closeModal();
+        };
         document.body.appendChild(modalEl);
     }
+    return modalEl;
+};
 
+window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
+    const modalEl = ensureModalOverlay();
+    const groups = getLiveGroups();
+    const resolved = (typeof groupIdOrData === 'string')
+        ? (groups.find(g => g.id === groupIdOrData || g.code === groupIdOrData) || {})
+        : (groupIdOrData || {});
+    const isEdit = mode === 'edit' && Boolean(resolved && resolved.id);
+    const data = resolved;
+
+    const gType = data.group_type || 'OPERATING';
+    const gColor = data.color_token || (data.is_management ? 'navy' : 'emerald');
+    const isMgmt = Boolean(data.is_management || String(data.code || '').toUpperCase() === 'MGMT');
+
+    modalEl.innerHTML = `
+        <div class="modal-card" style="max-width: 560px;" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h3>${isEdit ? 'Edit Business Group' : 'Add Business Group'}</h3>
+                <button type="button" class="close-btn" onclick="window.closeModal()">&times;</button>
+            </div>
+            <div class="modal-body modal-body-scroll" style="padding: 24px;">
+                <input type="hidden" id="group-id" value="${escapeHTML(data.id || '')}">
+                <div style="display: grid; grid-template-columns: 1fr 160px; gap: 14px; margin-bottom: 14px;">
+                    <div class="form-group">
+                        <label class="form-label">Business Group Name *</label>
+                        <input type="text" id="group-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="e.g. Nathi Hospitality">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Group Code *</label>
+                        <input type="text" id="group-code" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.code || '')}" placeholder="e.g. NH, MGMT" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, '')">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+                    <div class="form-group">
+                        <label class="form-label">Short Display Name</label>
+                        <input type="text" id="group-short-name" class="form-input" value="${escapeHTML(data.short_name || '')}" placeholder="e.g. Hospitality">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Group Classification</label>
+                        <select id="group-type" class="form-select">
+                            <option value="OPERATING" ${gType === 'OPERATING' ? 'selected' : ''}>Operating Division</option>
+                            <option value="HOSPITALITY" ${gType === 'HOSPITALITY' ? 'selected' : ''}>Hospitality &amp; Dining</option>
+                            <option value="CATERING" ${gType === 'CATERING' ? 'selected' : ''}>Catering &amp; Banquets</option>
+                            <option value="CAFE" ${gType === 'CAFE' ? 'selected' : ''}>Cafe &amp; Beverages</option>
+                            <option value="MANAGEMENT" ${gType === 'MANAGEMENT' ? 'selected' : ''}>Corporate Management (MGMT)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label">Legal Entity Name</label>
+                    <input type="text" id="group-legal-entity" class="form-input" value="${escapeHTML(data.legal_entity || '')}" placeholder="e.g. Sri Nathi Hospitality Pvt Ltd">
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+                    <div class="form-group">
+                        <label class="form-label">Default Bill Prefix</label>
+                        <input type="text" id="group-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.default_bill_prefix || '')}" placeholder="e.g. SNR-" oninput="this.value = this.value.toUpperCase()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Group GSTIN</label>
+                        <input type="text" id="group-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="Optional">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Badge Theme</label>
+                        <select id="group-color" class="form-select">
+                            <option value="navy" ${gColor === 'navy' ? 'selected' : ''}>Navy &amp; Gold</option>
+                            <option value="emerald" ${gColor === 'emerald' ? 'selected' : ''}>Emerald</option>
+                            <option value="gold" ${gColor === 'gold' ? 'selected' : ''}>Corporate Gold</option>
+                            <option value="amber" ${gColor === 'amber' ? 'selected' : ''}>Warm Amber</option>
+                            <option value="slate" ${gColor === 'slate' ? 'selected' : ''}>Slate</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px;">
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); cursor: pointer;">
+                        <input type="checkbox" id="group-is-management" ${isMgmt ? 'checked' : ''} style="accent-color: var(--accent);">
+                        <span>Corporate Management / Holding Group (Never mapped as a physical POS Location)</span>
+                    </label>
+                    ${isEdit ? `
+                        <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); cursor: pointer;">
+                            <input type="checkbox" id="group-sync-children" style="accent-color: var(--accent);">
+                            <span>Propagate Legal Entity &amp; Default Bill Prefix to linked child Locations</span>
+                        </label>
+                    ` : ''}
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                    <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="window.saveBusinessGroup('${isEdit ? 'edit' : 'add'}')">
+                        ${isEdit ? 'Review & Save Changes' : 'Create Business Group'}
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    modalEl.classList.add('open');
+};
+
+window.saveBusinessGroup = async (mode) => {
+    const existingId = document.getElementById('group-id')?.value.trim();
+    const name = document.getElementById('group-name')?.value.trim();
+    const code = (document.getElementById('group-code')?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+    const shortName = document.getElementById('group-short-name')?.value.trim() || name;
+    const groupType = document.getElementById('group-type')?.value || 'OPERATING';
+    const legalEntity = document.getElementById('group-legal-entity')?.value.trim() || name;
+    const defaultBillPrefix = (document.getElementById('group-bill-prefix')?.value || '').trim().toUpperCase();
+    const gstin = document.getElementById('group-gstin')?.value.trim();
+    const colorToken = document.getElementById('group-color')?.value || 'navy';
+    const isManagement = Boolean(document.getElementById('group-is-management')?.checked || code === 'MGMT');
+    const syncChildren = Boolean(document.getElementById('group-sync-children')?.checked);
+
+    if (!name || !code) {
+        showToast('Business Group Name and Group Code are required', 'error');
+        return;
+    }
+
+    const payload = {
+        name,
+        code,
+        short_name: shortName,
+        legal_entity: legalEntity,
+        default_bill_prefix: defaultBillPrefix,
+        gstin: gstin || null,
+        group_type: groupType,
+        color_token: colorToken,
+        is_management: isManagement
+    };
+
+    if (mode === 'edit' && existingId) {
+        payload.sync_children = syncChildren;
+        window.openEditGovernanceModal({
+            entityType: 'BUSINESS_GROUP',
+            entityId: existingId,
+            entityLabel: `${name} (${code})`,
+            endpoint: `/api/business/groups/${encodeURIComponent(existingId)}`,
+            payload
+        });
+        return;
+    }
+
+    payload.id = `GRP-${code}-${Date.now().toString().slice(-4)}`;
+    showLoading('Creating Business Group...');
+    try {
+        const res = await fetch('/api/business/groups', {
+            method: 'POST',
+            headers: authHeaders(true),
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast(data.detail || 'Failed to create Business Group', 'error');
+            return;
+        }
+        window.closeModal();
+        showSuccessOverlay('Business Group created successfully');
+        await window.fetchBranchesFleetData(false);
+        if (window.fetchBusinessGroupsList) await window.fetchBusinessGroupsList(true);
+    } catch (e) {
+        showToast('Communication error creating Business Group', 'error');
+    } finally {
+        hideLoading();
+        if (window.render) window.render();
+    }
+};
+
+window.toggleGroupStatus = async (groupId, newActive) => {
+    showLoading(`${newActive ? 'Activating' : 'Deactivating'} Business Group...`);
+    try {
+        const res = await fetch(`/api/business/groups/${encodeURIComponent(groupId)}/status`, {
+            method: 'PUT',
+            headers: authHeaders(true),
+            body: JSON.stringify({ active: newActive })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            showToast(`Business Group ${newActive ? 'activated' : 'deactivated'}`, 'success');
+            await window.fetchBranchesFleetData(false);
+            if (window.fetchBusinessGroupsList) await window.fetchBusinessGroupsList(true);
+        } else {
+            showToast(data.detail || 'Unable to update Business Group status', 'error');
+        }
+    } catch (e) {
+        showToast('Communication error updating Business Group status', 'error');
+    } finally {
+        hideLoading();
+        if (window.render) window.render();
+    }
+};
+
+window.deleteBusinessGroup = async (groupId) => {
+    const groups = getLiveGroups();
+    const grp = groups.find(g => g.id === groupId);
+    const activeLocs = getLiveUnits().filter(u => unitMatchesGroup(u, groupId));
+    if (activeLocs.length > 0) {
+        showToast(`Cannot delete "${grp?.name || groupId}": ${activeLocs.length} active location(s) are still linked to this group.`, 'error');
+        return;
+    }
+    if (!confirm(`Delete Business Group "${grp?.name || groupId}"? It will be moved to Data Archive.`)) return;
+
+    showLoading('Deleting Business Group...');
+    try {
+        const res = await fetch(`/api/business/groups/${encodeURIComponent(groupId)}`, {
+            method: 'DELETE',
+            headers: authHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            showToast('Business Group deleted', 'success');
+            if (window.branchesGroupFilter === groupId) window.branchesGroupFilter = 'ALL';
+            await window.fetchBranchesFleetData(false);
+            if (window.fetchBusinessGroupsList) await window.fetchBusinessGroupsList(true);
+        } else {
+            showToast(data.detail || 'Failed to delete Business Group', 'error');
+        }
+    } catch (e) {
+        showToast('Communication error deleting Business Group', 'error');
+    } finally {
+        hideLoading();
+        if (window.render) window.render();
+    }
+};
+
+// ==========================================
+// LOCATION MODAL, UNIT CODE VALIDATION & CRUD
+// ==========================================
+window.validateBranchUnitCode = (rawVal, currentId = '') => {
+    const msgEl = document.getElementById('branch-unit-code-msg');
+    const code = String(rawVal || '').trim().toUpperCase();
+
+    // Auto-populate internal branch-id when adding a new location unless manually edited
+    const idInput = document.getElementById('branch-id');
+    if (idInput && !idInput.disabled && idInput.dataset.manualEdit !== '1') {
+        idInput.value = code ? code.toLowerCase() : '';
+    }
+
+    if (!msgEl) return true;
+    if (!code) {
+        msgEl.textContent = 'Unit Code is required (e.g., U11, U12, UK01).';
+        msgEl.style.color = 'var(--danger)';
+        return false;
+    }
+    if (code === 'MGMT') {
+        msgEl.textContent = 'MGMT is reserved for Nantha Ventures Management Group and cannot be a Location.';
+        msgEl.style.color = 'var(--danger)';
+        return false;
+    }
+    const duplicate = getLiveUnits().find(u =>
+        String(u.code || '').trim().toUpperCase() === code && String(u.id || '') !== String(currentId || '')
+    );
+    if (duplicate) {
+        msgEl.textContent = `Unit Code ${code} is already assigned to "${duplicate.name}".`;
+        msgEl.style.color = 'var(--danger)';
+        return false;
+    }
+    msgEl.textContent = `Valid unique Unit Code (${code}).`;
+    msgEl.style.color = 'var(--success-text)';
+    return true;
+};
+
+window.onBranchGroupChange = (groupId) => {
+    const grp = getLiveGroups().find(g => g.id === groupId || g.code === groupId);
+    if (!grp) return;
+    const prefixEl = document.getElementById('branch-bill-prefix');
+    const legalEl = document.getElementById('branch-legal-entity');
+    if (prefixEl && grp.default_bill_prefix) {
+        prefixEl.value = grp.default_bill_prefix;
+    }
+    if (legalEl && (grp.legal_entity || grp.name)) {
+        legalEl.value = grp.legal_entity || grp.name;
+    }
+};
+
+window.openBranchModal = (mode, branchData = null) => {
+    const modalEl = ensureModalOverlay();
     const resolvedData = (typeof branchData === 'string')
-        ? ((getDB().units || []).find(u => u.id === branchData) || {})
+        ? (getLiveUnits().find(u => u.id === branchData) || {})
         : (branchData || {});
     const isEdit = mode === 'edit' && Boolean(resolvedData && resolvedData.id);
     const data = resolvedData;
-    const dOrg = data.org_code || data.orgCode || 'ORG_RESTAURANT';
+
+    const groups = getLiveGroups().filter(g => g.active !== false);
+    const operatingGroups = groups.filter(g => !g.is_management && String(g.code || '').toUpperCase() !== 'MGMT');
+    const selectableGroups = operatingGroups.length > 0 ? operatingGroups : groups;
+
+    const dGroupId = data.group_id || data.groupId || data.org_code || data.orgCode || (selectableGroups[0]?.id || 'ORG_RESTAURANT');
+    const matchedGroup = groups.find(g => g.id === dGroupId || g.code === dGroupId) || selectableGroups[0] || {};
+    const dUnitCode = String(data.code || '').toUpperCase();
+    const dBillPrefix = data.bill_prefix || data.billPrefix || matchedGroup.default_bill_prefix || 'SNR-';
+    const dLegalEntity = data.legal_entity || data.legalEntity || matchedGroup.legal_entity || matchedGroup.name || '';
+    const dLocationType = data.location_type || data.locationType || 'BRANCH';
     const dKudagu = data.kudagu_unit_code || data.kudaguUnitCode || 'KCF-01';
     const dStart = data.operating_start_date || data.operatingStartDate || '2024-01-01';
     const dEnd = data.operating_end_date || data.operatingEndDate || '';
@@ -683,42 +1415,69 @@ window.openBranchModal = (mode, branchData = null) => {
     const dKudAddon = data.has_kudagu_addon ?? data.hasKudaguAddon ?? true;
 
     modalEl.innerHTML = `
-        <div class="modal-card" style="max-width: 580px;" onclick="event.stopPropagation()">
+        <div class="modal-card" style="max-width: 620px;" onclick="event.stopPropagation()">
             <div class="modal-header">
                 <h3>${isEdit ? 'Edit Business Location' : 'Add New Business Location'}</h3>
                 <button type="button" class="close-btn" onclick="window.closeModal()">&times;</button>
             </div>
-            <div class="modal-body" style="padding: 24px;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+            <div class="modal-body modal-body-scroll" style="padding: 24px;">
+                <div style="display: grid; grid-template-columns: 160px 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Branch Code / Unit ID *</label>
-                        <input type="text" id="branch-id" class="form-input" value="${escapeHTML(data.id || '')}" placeholder="e.g. unit-3" ${isEdit ? 'disabled' : ''}>
+                        <label class="form-label">Unit Code *</label>
+                        <input type="text" id="branch-unit-code" class="form-input code-mono" style="text-transform: uppercase; font-weight: 700;" value="${escapeHTML(dUnitCode)}" placeholder="e.g. U11, UK01" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, ''); window.validateBranchUnitCode(this.value, '${escapeHTML(data.id || '')}')">
+                        <div id="branch-unit-code-msg" style="font-size: 11px; color: var(--text-muted);">Unique code (MGMT disallowed)</div>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Location Name *</label>
-                        <input type="text" id="branch-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="e.g. Sri Nathi - HSR Layout">
+                        <input type="text" id="branch-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="e.g. Karur or Collector Office (Kudagu)">
                     </div>
                 </div>
 
-                <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Commercial Division (Organization Code) *</label>
-                    <select id="branch-org" class="form-select">
-                        <option value="ORG_RESTAURANT" ${dOrg === 'ORG_RESTAURANT' ? 'selected' : ''}>Sri Nathi Restaurant (Dine-In, Meals &middot; Prefix SNR-)</option>
-                        <option value="ORG_CATERING" ${dOrg === 'ORG_CATERING' ? 'selected' : ''}>Sri Nathi Catering Services (Events &amp; Banquets &middot; Prefix SNC-)</option>
-                        <option value="ORG_DHABA" ${dOrg === 'ORG_DHABA' ? 'selected' : ''}>Sri Nathi Dhaba (Highway Outdoor Dining &middot; Prefix SND-)</option>
-                        <option value="ORG_KUDAGU" ${dOrg === 'ORG_KUDAGU' ? 'selected' : ''}>Kudagu Coffee (Filter Coffee &amp; Bakes &middot; Prefix KCF-)</option>
-                    </select>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+                    <div class="form-group">
+                        <label class="form-label">Parent Business Group *</label>
+                        <select id="branch-group-id" class="form-select" onchange="window.onBranchGroupChange(this.value)">
+                            ${selectableGroups.map(g => `
+                                <option value="${escapeHTML(g.id)}" ${dGroupId === g.id || dGroupId === g.code ? 'selected' : ''}>
+                                    ${escapeHTML(g.name)}${g.code ? ` (${escapeHTML(g.code)})` : ''}${g.default_bill_prefix ? ` · ${escapeHTML(g.default_bill_prefix)}` : ''}
+                                </option>
+                            `).join('')}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Internal Unit ID *</label>
+                        <input type="text" id="branch-id" class="form-input code-mono" value="${escapeHTML(data.id || '')}" placeholder="e.g. unit-4 or u14" ${isEdit ? 'disabled' : ''} oninput="this.dataset.manualEdit='1'">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 140px 1fr 160px; gap: 14px; margin-bottom: 14px;">
+                    <div class="form-group">
+                        <label class="form-label">Bill Prefix *</label>
+                        <input type="text" id="branch-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(dBillPrefix)}" placeholder="SNR-" oninput="this.value = this.value.toUpperCase()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Legal Entity</label>
+                        <input type="text" id="branch-legal-entity" class="form-input" value="${escapeHTML(dLegalEntity)}" placeholder="Auto-filled from group">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Location Type</label>
+                        <select id="branch-location-type" class="form-select">
+                            <option value="BRANCH" ${dLocationType === 'BRANCH' ? 'selected' : ''}>Branch</option>
+                            <option value="OUTLET" ${dLocationType === 'OUTLET' ? 'selected' : ''}>Outlet</option>
+                            <option value="KIOSK" ${dLocationType === 'KIOSK' ? 'selected' : ''}>Kiosk</option>
+                            <option value="KITCHEN" ${dLocationType === 'KITCHEN' ? 'selected' : ''}>Central Kitchen</option>
+                            <option value="WAREHOUSE" ${dLocationType === 'WAREHOUSE' ? 'selected' : ''}>Warehouse</option>
+                        </select>
+                    </div>
                 </div>
 
                 <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 14px;">
                     <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">Co-Located Kudagu Mapping &amp; Date Track</div>
-
                     <div class="form-group" style="margin-bottom: 10px;">
                         <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code *</label>
-                        <input type="text" id="branch-kudagu-code" class="form-input" value="${escapeHTML(dKudagu)}" placeholder="e.g. KCF-01 or KCF-SNR-01">
-                        <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">Every branch houses a co-located Kudagu unit for beverage/sweets split billing.</div>
+                        <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="e.g. KCF-01 or KCF-SNR-01">
+                        <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">Every branch can house a co-located Kudagu sub-unit for beverage/sweets split billing.</div>
                     </div>
-
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                         <div class="form-group" style="margin-bottom: 0;">
                             <label class="form-label" style="font-size: 11px;">Operating Start Date *</label>
@@ -753,11 +1512,11 @@ window.openBranchModal = (mode, branchData = null) => {
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">GSTIN Number</label>
-                        <input type="text" id="branch-gstin" class="form-input" value="${escapeHTML(data.gstin || '')}" placeholder="29XXXXX1234X1Z5">
+                        <input type="text" id="branch-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="29XXXXX1234X1Z5">
                     </div>
                     <div class="form-group">
                         <label class="form-label">FSSAI License No</label>
-                        <input type="text" id="branch-fssai" class="form-input" value="${escapeHTML(data.fssai || '')}" placeholder="14-digit FSSAI number">
+                        <input type="text" id="branch-fssai" class="form-input code-mono" value="${escapeHTML(data.fssai || '')}" placeholder="14-digit FSSAI number">
                     </div>
                 </div>
 
@@ -778,7 +1537,9 @@ window.openBranchModal = (mode, branchData = null) => {
 
                 <div style="display: flex; justify-content: flex-end; gap: 10px;">
                     <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="window.saveBranch('${escapeHTML(mode)}')">Save Location</button>
+                    <button type="button" class="btn btn-primary" onclick="window.saveBranch('${isEdit ? 'edit' : 'add'}')">
+                        ${isEdit ? 'Review & Save Changes' : 'Save Location'}
+                    </button>
                 </div>
             </div>
         </div>
@@ -787,37 +1548,40 @@ window.openBranchModal = (mode, branchData = null) => {
 };
 
 window.saveBranch = async (mode) => {
-    const id = document.getElementById('branch-id').value.trim();
-    const name = document.getElementById('branch-name').value.trim();
-    const address = document.getElementById('branch-address').value.trim();
-    const gstin = document.getElementById('branch-gstin').value.trim();
-    const fssai = document.getElementById('branch-fssai').value.trim();
-    const phone = document.getElementById('branch-phone').value.trim();
-    const tableCount = parseInt(document.getElementById('branch-tables').value || 12);
-    const geofenceRadius = parseInt(document.getElementById('branch-geofence').value || 150);
+    const id = document.getElementById('branch-id')?.value.trim();
+    const unitCode = (document.getElementById('branch-unit-code')?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+    const name = document.getElementById('branch-name')?.value.trim();
+    const address = document.getElementById('branch-address')?.value.trim();
+    const gstin = document.getElementById('branch-gstin')?.value.trim();
+    const fssai = document.getElementById('branch-fssai')?.value.trim();
+    const phone = document.getElementById('branch-phone')?.value.trim();
+    const tableCount = parseInt(document.getElementById('branch-tables')?.value || 12, 10);
+    const geofenceRadius = parseInt(document.getElementById('branch-geofence')?.value || 150, 10);
 
-    if (!id || !name) {
-        showToast('Branch code and name are required', 'error');
+    if (!unitCode || !name || !id) {
+        showToast('Unit Code, Location ID, and Location Name are required', 'error');
+        return;
+    }
+    if (unitCode === 'MGMT' || id.toLowerCase() === 'mgmt') {
+        showToast('MGMT is a Business Group (Nantha Ventures), not a physical Location.', 'error');
         return;
     }
 
-    const orgCode = document.getElementById('branch-org').value;
-    const hasCateringAddon = document.getElementById('branch-addon-catering').checked;
-    const hasKudaguAddon = document.getElementById('branch-addon-kudagu').checked;
+    const groupId = document.getElementById('branch-group-id')?.value || 'ORG_RESTAURANT';
+    const selectedGroup = getLiveGroups().find(g => g.id === groupId || g.code === groupId);
+    const billPrefix = (document.getElementById('branch-bill-prefix')?.value || selectedGroup?.default_bill_prefix || 'SNR-').trim().toUpperCase();
+    const legalEntity = (document.getElementById('branch-legal-entity')?.value || selectedGroup?.legal_entity || selectedGroup?.name || 'Sri Nathi Restaurant').trim();
+    const divisionName = selectedGroup?.name || legalEntity;
+    const locationType = document.getElementById('branch-location-type')?.value || 'BRANCH';
+    const hasCateringAddon = Boolean(document.getElementById('branch-addon-catering')?.checked);
+    const hasKudaguAddon = Boolean(document.getElementById('branch-addon-kudagu')?.checked);
     const kudaguUnitCode = document.getElementById('branch-kudagu-code')?.value.trim() || 'KCF-01';
     const operatingStartDate = document.getElementById('branch-date-start')?.value || '2024-01-01';
     const operatingEndDate = document.getElementById('branch-date-end')?.value || null;
 
-    const orgMeta = {
-        ORG_RESTAURANT: { division_name: 'Sri Nathi Restaurant', legal_entity: 'Sri Nathi Restaurant', bill_prefix: 'SNR-' },
-        ORG_CATERING: { division_name: 'Sri Nathi Catering Services', legal_entity: 'Sri Nathi Catering Services', bill_prefix: 'SNC-' },
-        ORG_DHABA: { division_name: 'Sri Nathi Dhaba', legal_entity: 'Sri Nathi Dhaba', bill_prefix: 'SND-' },
-        ORG_KUDAGU: { division_name: 'Kudagu Coffee', legal_entity: 'Kudagu Coffee', bill_prefix: 'KCF-' }
-    }[orgCode] || { division_name: 'Sri Nathi Restaurant', legal_entity: 'Sri Nathi Restaurant', bill_prefix: 'SNR-' };
-
     const payload = {
         id,
-        code: (getDB().units || []).find(u => u.id === id)?.code || id.toUpperCase(),
+        code: unitCode,
         name,
         address,
         gstin,
@@ -825,91 +1589,394 @@ window.saveBranch = async (mode) => {
         phone,
         table_count: tableCount,
         geofence_radius: geofenceRadius,
-        org_code: orgCode,
-        division_name: orgMeta.division_name,
-        legal_entity: orgMeta.legal_entity,
-        bill_prefix: orgMeta.bill_prefix,
+        group_id: selectedGroup?.id || groupId,
+        org_code: selectedGroup?.id || groupId,
+        division_name: divisionName,
+        legal_entity: legalEntity,
+        bill_prefix: billPrefix,
+        location_type: locationType,
         has_catering_addon: hasCateringAddon,
-        has_kudagu_addon: hasKudaguAddon,
+        has_kudagu_addon: hasKudAddon,
         kudagu_unit_code: kudaguUnitCode,
         operating_start_date: operatingStartDate,
-        operating_end_date: operatingEndDate,
-        active: true,
-        status: 'ACTIVE'
+        operating_end_date: operatingEndDate
     };
 
-    showLoading('Saving branch location record...');
+    if (mode === 'edit') {
+        window.openEditGovernanceModal({
+            entityType: 'LOCATION',
+            entityId: id,
+            entityLabel: `${unitCode} · ${name}`,
+            endpoint: `/api/business/units/${encodeURIComponent(id)}`,
+            payload
+        });
+        return;
+    }
+
+    payload.active = true;
+    payload.status = 'ACTIVE';
+
+    showLoading('Creating Location & Unit Code...');
     try {
+        const res = await fetch('/api/business/units', {
+            method: 'POST',
+            headers: authHeaders(true),
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast(data.detail || 'Failed to save Location', 'error');
+            return;
+        }
         const db = getDB();
         db.units = db.units || [];
         const idx = db.units.findIndex(u => u.id === id);
         if (idx >= 0) db.units[idx] = { ...db.units[idx], ...payload };
         else db.units.push(payload);
 
-        await SecureAPIConnector.upsert('units', id, [payload]);
-        await saveDB(db);
         window.closeModal();
-        showSuccessOverlay('Business location saved successfully');
+        showSuccessOverlay('Business Location created successfully');
+        await window.fetchBranchesFleetData(false);
     } catch (e) {
         showToast('Failed to save business location', 'error');
     } finally {
         hideLoading();
-        if (window.renderTabContentDOM) window.renderTabContentDOM();
+        if (window.render) window.render();
     }
 };
 
-window.toggleBranchStatus = async (branchId, newStatus) => {
-    const db = getDB();
-    if (db.units) {
-        const unit = db.units.find(u => u.id === branchId);
-        if (unit) {
-            unit.active = newStatus;
-            unit.status = newStatus ? 'ACTIVE' : 'INACTIVE';
-            showLoading('Updating location operating status...');
-            try {
-                await SecureAPIConnector.upsert('units', branchId, [unit]);
-                await saveDB(db);
-                showToast(`Location ${newStatus ? 'activated' : 'deactivated'} successfully`, 'success');
-            } catch (e) {
-                showToast('Failed to update status', 'error');
-            } finally {
-                hideLoading();
-                if (window.renderTabContentDOM) window.renderTabContentDOM();
-            }
+// ==========================================
+// EDIT GOVERNANCE WORKFLOW (CORRECTION VS UPDATE + WEF POP-UP)
+// ==========================================
+window.openEditGovernanceModal = ({ entityType, entityId, entityLabel, endpoint, payload }) => {
+    window._pendingGovernanceEdit = { entityType, entityId, entityLabel, endpoint, payload, changeMode: 'CORRECTION' };
+
+    let govModal = document.getElementById('governance-modal');
+    if (!govModal) {
+        govModal = document.createElement('div');
+        govModal.id = 'governance-modal';
+        govModal.className = 'modal-overlay';
+        govModal.style.zIndex = '10020';
+        govModal.onclick = (e) => {
+            if (e.target === govModal) window.closeGovernanceModal();
+        };
+        document.body.appendChild(govModal);
+    }
+
+    const todayStr = getTodayISO();
+    const icons = getIcons();
+
+    govModal.innerHTML = `
+        <div class="modal-card" style="max-width: 520px;" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <div>
+                    <h3 style="margin: 0;">Confirm Edit Governance</h3>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">${escapeHTML(entityLabel)}</div>
+                </div>
+                <button type="button" class="close-btn" onclick="window.closeGovernanceModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 22px 24px;">
+                <p style="font-size: 13px; color: var(--text-secondary); margin: 0 0 14px 0; line-height: 1.5;">
+                    How should this change be recorded in the enterprise change ledger?
+                </p>
+
+                <div class="gov-choice-grid">
+                    <button type="button" id="gov-choice-correction" class="gov-choice-card selected" onclick="window.selectGovernanceMode('CORRECTION')">
+                        <div class="gov-choice-title">
+                            ${icons.edit}
+                            <span>Correction</span>
+                        </div>
+                        <div class="gov-choice-desc">Fix a clerical mistake or typo in the current record.</div>
+                    </button>
+
+                    <button type="button" id="gov-choice-update" class="gov-choice-card" onclick="window.selectGovernanceMode('UPDATE')">
+                        <div class="gov-choice-title">
+                            ${icons.shield}
+                            <span>Update (WEF)</span>
+                        </div>
+                        <div class="gov-choice-desc">Official change taking effect from a specific date (With Effect From).</div>
+                    </button>
+                </div>
+
+                <!-- WEF Date Pop-Up Section (revealed when Update is chosen) -->
+                <div id="gov-wef-popup-panel" class="gov-wef-panel" style="display: none;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+                        <span style="font-size: 12.5px; font-weight: 700; color: var(--text-primary);">Effective Date (WEF Date) *</span>
+                        <span class="status-badge badge-warning" style="font-size: 10.5px;">With Effect From</span>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px;">
+                        <input type="date" id="gov-wef-date" class="form-input" value="${todayStr}" onchange="window.updateGovernanceWefHint()">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('gov-wef-date').value='${todayStr}'; window.updateGovernanceWefHint();">Today</button>
+                    </div>
+                    <div id="gov-wef-hint" style="font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
+                        Effective today or earlier: applies immediately and records Before &rarr; After audit diff. Future dates queue as <strong>Pending WEF</strong>.
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label class="form-label">Change Note / Reason (Optional)</label>
+                    <input type="text" id="gov-reason" class="form-input" placeholder="e.g. Fixed GSTIN typo, Revised bill prefix, Relocated branch">
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-light); padding-top: 16px;">
+                    <button type="button" class="btn btn-secondary" onclick="window.closeGovernanceModal()">Back to Editor</button>
+                    <button type="button" id="gov-confirm-btn" class="btn btn-primary" onclick="window.confirmGovernanceSubmit()">
+                        Confirm Correction
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    govModal.classList.add('open');
+};
+
+window.closeGovernanceModal = () => {
+    const govModal = document.getElementById('governance-modal');
+    if (govModal) govModal.classList.remove('open');
+};
+
+window.selectGovernanceMode = (mode) => {
+    if (!window._pendingGovernanceEdit) return;
+    window._pendingGovernanceEdit.changeMode = mode;
+
+    const corrCard = document.getElementById('gov-choice-correction');
+    const updCard = document.getElementById('gov-choice-update');
+    const wefPanel = document.getElementById('gov-wef-popup-panel');
+
+    if (corrCard) corrCard.classList.toggle('selected', mode === 'CORRECTION');
+    if (updCard) updCard.classList.toggle('selected', mode === 'UPDATE');
+    if (wefPanel) wefPanel.style.display = mode === 'UPDATE' ? 'block' : 'none';
+
+    window.updateGovernanceWefHint();
+};
+
+window.updateGovernanceWefHint = () => {
+    const state = window._pendingGovernanceEdit;
+    const btn = document.getElementById('gov-confirm-btn');
+    const wefInput = document.getElementById('gov-wef-date');
+    const hint = document.getElementById('gov-wef-hint');
+    if (!state || !btn) return;
+
+    if (state.changeMode === 'CORRECTION') {
+        btn.textContent = 'Confirm Correction';
+        return;
+    }
+
+    const wefVal = wefInput?.value || getTodayISO();
+    const todayStr = getTodayISO();
+    btn.textContent = `Confirm Update (WEF ${wefVal})`;
+    if (hint) {
+        if (wefVal > todayStr) {
+            hint.innerHTML = `<span style="color: var(--warning-text); font-weight: 600;">Future Effective Date (${escapeHTML(wefVal)}):</span> Live record stays active today and queues a <strong>Pending Update · WEF</strong> badge until ${escapeHTML(formatShortDate(wefVal))}.`;
+        } else {
+            hint.innerHTML = `Effective on <strong>${escapeHTML(formatShortDate(wefVal))}</strong>: Applies immediately and writes a Before &rarr; After snapshot to Change History.`;
         }
     }
 };
 
-window.openDateTrackModal = (unitId) => {
-    const db = getDB();
-    const unit = (db.units || []).find(u => u.id === unitId);
-    if (!unit) return;
+window.confirmGovernanceSubmit = async () => {
+    const pending = window._pendingGovernanceEdit;
+    if (!pending) return;
 
-    let modalEl = document.getElementById('business-modal');
-    if (!modalEl) {
-        modalEl = document.createElement('div');
-        modalEl.id = 'business-modal';
-        modalEl.className = 'modal-overlay';
-        document.body.appendChild(modalEl);
+    const changeMode = pending.changeMode || 'CORRECTION';
+    const wefDate = changeMode === 'UPDATE' ? (document.getElementById('gov-wef-date')?.value || '') : null;
+    const reason = document.getElementById('gov-reason')?.value.trim() || null;
+
+    if (changeMode === 'UPDATE' && !wefDate) {
+        showToast('Please select a WEF Date (With Effect From) for an Update.', 'error');
+        return;
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const requestBody = {
+        ...pending.payload,
+        change_mode: changeMode,
+        wef_date: wefDate,
+        reason
+    };
+
+    showLoading(changeMode === 'UPDATE' ? `Applying Update (WEF ${wefDate})...` : 'Applying Correction...');
+    try {
+        const res = await fetch(pending.endpoint, {
+            method: 'PUT',
+            headers: authHeaders(true),
+            body: JSON.stringify(requestBody)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast(data.detail || 'Failed to save changes', 'error');
+            return;
+        }
+
+        window.closeGovernanceModal();
+        window.closeModal();
+        window._pendingGovernanceEdit = null;
+
+        if (data.scheduled) {
+            showToast(`Update scheduled for WEF ${formatShortDate(wefDate)}`, 'success');
+        } else {
+            showSuccessOverlay(changeMode === 'UPDATE' ? `Updated (WEF ${wefDate})` : 'Correction saved');
+        }
+
+        await window.fetchBranchesFleetData(false);
+        if (window.fetchBusinessGroupsList) await window.fetchBusinessGroupsList(true);
+    } catch (e) {
+        showToast('Communication error saving governed update', 'error');
+    } finally {
+        hideLoading();
+        if (window.render) window.render();
+    }
+};
+
+// ==========================================
+// HISTORY TIMELINE DRAWER
+// ==========================================
+window.openEntityHistoryDrawer = async (entityType, entityId, entityTitle) => {
+    const endpoint = entityType === 'BUSINESS_GROUP'
+        ? `/api/business/groups/${encodeURIComponent(entityId)}/history`
+        : `/api/business/units/${encodeURIComponent(entityId)}/history`;
+
+    openSlideDrawer(
+        `Change History · ${entityTitle || entityId}`,
+        entityType === 'BUSINESS_GROUP' ? 'Business Group Governance Timeline' : 'Location & Unit Code Governance Timeline',
+        `<div style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 13px;">Loading change history...</div>`,
+        `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+    );
+
+    try {
+        const res = await fetch(endpoint, { headers: authHeaders() });
+        const json = await res.json().catch(() => ({}));
+        const entries = Array.isArray(json.data) ? json.data : (Array.isArray(json.history) ? json.history : (Array.isArray(json) ? json : []));
+
+        if (!res.ok) {
+            openSlideDrawer(
+                `Change History · ${entityTitle || entityId}`,
+                'Unable to load history',
+                renderEmptyState('History unavailable', json.detail || 'Could not retrieve change history from the server.'),
+                `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+            );
+            return;
+        }
+
+        const bodyHTML = entries.length === 0
+            ? renderEmptyState('No change history recorded yet', 'Corrections and effective-dated (WEF) updates will appear here with Before -> After diffs.')
+            : `
+                <div class="timeline-diff">
+                    ${entries.map(entry => {
+                        const mode = String(entry.change_mode || 'CORRECTION').toUpperCase();
+                        const isUpdate = mode === 'UPDATE';
+                        const wefLabel = entry.wef_date ? ` · WEF ${formatShortDate(entry.wef_date)}` : '';
+                        const isApplied = entry.applied !== false;
+                        const prev = entry.previous_data || {};
+                        const next = entry.new_data || {};
+                        const allKeys = [...new Set([...Object.keys(prev), ...Object.keys(next)])]
+                            .filter(k => !['updated_at', 'created_at', 'deleted_at'].includes(k));
+                        const changedKeys = allKeys.filter(k => JSON.stringify(prev[k] ?? null) !== JSON.stringify(next[k] ?? null));
+
+                        return `
+                            <div class="timeline-diff-item">
+                                <span class="timeline-diff-dot" style="background: ${isUpdate ? 'var(--accent)' : 'var(--text-muted)'};"></span>
+                                <div class="timeline-diff-meta">
+                                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                        <span class="status-badge ${isUpdate ? 'badge-warning' : ''}" style="font-size: 10.5px; padding: 1px 7px; ${!isUpdate ? 'background: var(--bg-surface); color: var(--text-secondary); border: 1px solid var(--border);' : ''}">
+                                            ${escapeHTML(mode)}${escapeHTML(wefLabel)}
+                                        </span>
+                                        <span class="status-badge ${isApplied ? 'badge-active' : 'badge-warning'}" style="font-size: 10px; padding: 1px 6px;">
+                                            ${isApplied ? 'Applied' : 'Pending WEF'}
+                                        </span>
+                                    </div>
+                                    <span class="tabular-nums">${escapeHTML(formatDateTime(entry.changed_at))}</span>
+                                </div>
+                                <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 6px;">
+                                    Actor: <strong style="color: var(--text-primary);">${escapeHTML(entry.changed_by || 'System')}</strong>
+                                    ${entry.reason ? ` &middot; <span>${escapeHTML(entry.reason)}</span>` : ''}
+                                </div>
+                                ${changedKeys.length === 0 ? `
+                                    <div style="font-size: 11.5px; color: var(--text-muted); font-style: italic;">Initial creation or metadata snapshot</div>
+                                ` : changedKeys.map(k => `
+                                    <div class="diff-pill-row">
+                                        <span class="code-mono" style="font-size: 11px; color: var(--text-muted); min-width: 90px;">${escapeHTML(k)}</span>
+                                        <span class="diff-pill-old">${escapeHTML(prev[k] === undefined || prev[k] === null || prev[k] === '' ? 'empty' : (typeof prev[k] === 'object' ? JSON.stringify(prev[k]) : String(prev[k])))}</span>
+                                        <span class="diff-arrow">&rarr;</span>
+                                        <span class="diff-pill-new">${escapeHTML(next[k] === undefined || next[k] === null || next[k] === '' ? 'empty' : (typeof next[k] === 'object' ? JSON.stringify(next[k]) : String(next[k])))}</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+
+        openSlideDrawer(
+            `Change History · ${entityTitle || entityId}`,
+            `${entries.length} recorded governance event(s)`,
+            bodyHTML,
+            `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+        );
+    } catch (e) {
+        openSlideDrawer(
+            `Change History · ${entityTitle || entityId}`,
+            'Network error',
+            renderEmptyState('Unable to load history', 'Network error communicating with backend.'),
+            `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+        );
+    }
+};
+
+// ==========================================
+// LOCATION STATUS & DATE TRACK CONTROLLERS
+// ==========================================
+window.toggleBranchStatus = async (branchId, newStatus) => {
+    showLoading('Updating location operating status...');
+    try {
+        const res = await fetch(`/api/business/units/${encodeURIComponent(branchId)}/status`, {
+            method: 'PUT',
+            headers: authHeaders(true),
+            body: JSON.stringify({ active: newStatus })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            const db = getDB();
+            const unit = (db.units || []).find(u => u.id === branchId);
+            if (unit) {
+                unit.active = newStatus;
+                unit.status = newStatus ? 'ACTIVE' : 'INACTIVE';
+            }
+            showToast(`Location ${newStatus ? 'activated' : 'deactivated'} successfully`, 'success');
+            await window.fetchBranchesFleetData(false);
+        } else {
+            showToast(data.detail || 'Failed to update status', 'error');
+        }
+    } catch (e) {
+        showToast('Failed to update status', 'error');
+    } finally {
+        hideLoading();
+        if (window.render) window.render();
+    }
+};
+
+window.openDateTrackModal = (unitId) => {
+    const unit = getLiveUnits().find(u => u.id === unitId);
+    if (!unit) return;
+
+    const modalEl = ensureModalOverlay();
+    const todayStr = getTodayISO();
 
     modalEl.innerHTML = `
         <div class="modal-card" style="max-width: 440px;" onclick="event.stopPropagation()">
             <div class="modal-header">
-                <h3>Date Track Control &middot; ${escapeHTML(unit.name || unitId)}</h3>
+                <h3>Date Track Control &middot; ${escapeHTML(formatUnitDisplayName(unit))}</h3>
                 <button type="button" class="close-btn" onclick="window.closeModal()">&times;</button>
             </div>
             <div class="modal-body" style="padding: 24px;">
                 <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 16px 0; line-height: 1.5;">
-                    Configure the commercial start and end date tracking window for this unit and its co-located Kudagu sub-entity (${escapeHTML(unit.kudagu_unit_code || 'KCF-01')}).
+                    Configure the commercial start and end date tracking window for this unit and its co-located Kudagu sub-entity (${escapeHTML(unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01')}).
                 </p>
 
                 <div class="form-group" style="margin-bottom: 14px;">
                     <label class="form-label" style="font-weight: 600;">Operating Start Date *</label>
                     <div style="display: flex; gap: 8px;">
-                        <input type="date" id="track-date-start" class="form-input" value="${escapeHTML(unit.operating_start_date || '2024-01-01')}" style="flex: 1;">
+                        <input type="date" id="track-date-start" class="form-input" value="${escapeHTML(unit.operating_start_date || unit.operatingStartDate || '2024-01-01')}" style="flex: 1;">
                         <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('track-date-start').value='${todayStr}'">Set Today</button>
                     </div>
                 </div>
@@ -917,7 +1984,7 @@ window.openDateTrackModal = (unitId) => {
                 <div class="form-group" style="margin-bottom: 18px;">
                     <label class="form-label" style="font-weight: 600;">Operating End Date (Leave empty if Active)</label>
                     <div style="display: flex; gap: 8px;">
-                        <input type="date" id="track-date-end" class="form-input" value="${escapeHTML(unit.operating_end_date || '')}" style="flex: 1;">
+                        <input type="date" id="track-date-end" class="form-input" value="${escapeHTML(unit.operating_end_date || unit.operatingEndDate || '')}" style="flex: 1;">
                         <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('track-date-end').value='${todayStr}'">End Today</button>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('track-date-end').value=''">Clear</button>
                     </div>
@@ -925,7 +1992,7 @@ window.openDateTrackModal = (unitId) => {
 
                 <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-light); padding-top: 16px;">
                     <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="window.saveDateTrack('${escapeHTML(unit.id)}')">Save Date Track</button>
+                    <button type="button" class="btn btn-primary" onclick="window.saveDateTrack('${escapeHTML(unit.id)}')">Review &amp; Save Date Track</button>
                 </div>
             </div>
         </div>
@@ -936,24 +2003,17 @@ window.openDateTrackModal = (unitId) => {
 window.saveDateTrack = async (unitId) => {
     const startVal = document.getElementById('track-date-start')?.value || '2024-01-01';
     const endVal = document.getElementById('track-date-end')?.value || null;
+    const unit = getLiveUnits().find(u => u.id === unitId);
+    if (!unit) return;
 
-    const db = getDB();
-    const idx = (db.units || []).findIndex(u => u.id === unitId);
-    if (idx < 0) return;
-
-    db.units[idx].operating_start_date = startVal;
-    db.units[idx].operating_end_date = endVal;
-
-    showLoading('Saving unit date track window...');
-    try {
-        await SecureAPIConnector.upsert('units', unitId, [db.units[idx]]);
-        await saveDB(db);
-        window.closeModal();
-        showSuccessOverlay('Date track window updated successfully');
-    } catch (e) {
-        showToast('Failed to update date track window', 'error');
-    } finally {
-        hideLoading();
-        if (window.renderTabContentDOM) window.renderTabContentDOM();
-    }
+    window.openEditGovernanceModal({
+        entityType: 'LOCATION',
+        entityId: unitId,
+        entityLabel: `Date Track · ${formatUnitDisplayName(unit)}`,
+        endpoint: `/api/business/units/${encodeURIComponent(unitId)}`,
+        payload: {
+            operating_start_date: startVal,
+            operating_end_date: endVal
+        }
+    });
 };
