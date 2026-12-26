@@ -16,12 +16,9 @@ import { initAuth } from './auth.js';
 import { initSync, syncBackend } from './sync.js';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=33';
-import { renderReportsTab } from './tabs/reports.js?v=32';
-import { renderPosTab } from './tabs/pos.js?v=32';
+import { renderOverviewTab } from './tabs/overview.js?v=34';
 import { renderBranchesTab } from './tabs/branches.js?v=33';
-import { renderBillingRulesTab } from './tabs/billing_rules.js?v=32';
-import { renderDataStudioTab } from './tabs/data_studio.js?v=32';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=33';
 import { renderAccessTab } from './tabs/access.js?v=32';
 import { renderSessionsTab } from './tabs/sessions.js?v=32';
 import { renderIntegrationsTab } from './tabs/integrations.js?v=32';
@@ -122,20 +119,11 @@ window.fetchBusinessGroupsList = async (silent = true) => {
     }
 };
 
-const DATE_RANGES = [
-    { id: 'today', label: 'Today' },
-    { id: '7d', label: '7D' },
-    { id: '30d', label: '30D' },
-    { id: '90d', label: '90D' }
-];
-
 window.currentTab = 'overview';
 window.searchQuery = '';
-window.posCategoryFilter = 'All';
 
 window.activeOrgScope = localStorage.getItem('sri_nathi_org_scope') || 'ALL';
 window.activeBranchScope = localStorage.getItem('sri_nathi_branch_scope') || 'ALL';
-window.activeDateRange = localStorage.getItem('sri_nathi_date_range') || 'today';
 window.consoleTheme = localStorage.getItem('sri_nathi_console_theme') === 'dark' ? 'dark' : 'light';
 window.sidebarCollapsed = localStorage.getItem('sri_nathi_sidebar_collapsed') === 'true';
 window.tableDensity = localStorage.getItem('sri_nathi_table_density') === 'compact' ? 'compact' : 'default';
@@ -143,11 +131,8 @@ window.tableDensity = localStorage.getItem('sri_nathi_table_density') === 'compa
 document.documentElement.setAttribute('data-theme', window.consoleTheme);
 
 const tabTitles = {
-    overview: 'Executive Administration Overview',
-    reports: 'Executive Reports Studio',
-    pos: 'Product Catalog & Pricing Management',
+    overview: 'IT Operations Overview',
     branches: 'Business Group & Location',
-    billing_rules: 'Tax & Invoicing Policies',
     data_studio: 'Master Data Explorer',
     access: 'User Roles & Access Permissions',
     sessions: 'Sessions & Logins Telemetry',
@@ -186,20 +171,18 @@ const closeTopbarPopovers = () => {
 const refreshActiveTelemetryTab = () => {
     if (window.currentTab === 'overview' && window.refreshOverviewTelemetry) {
         window.refreshOverviewTelemetry(true);
-    } else if (window.currentTab === 'reports' && window.refreshReportsStudio) {
-        window.refreshReportsStudio(true);
     } else if (window.currentTab === 'sessions' && window.fetchSessionsTelemetry) {
         window.fetchSessionsTelemetry(true);
     }
 };
 
 export const navigateTab = (tabName) => {
-    window.currentTab = tabName;
+    window.currentTab = tabTitles[tabName] ? tabName : 'overview';
     window.searchQuery = '';
     closeTopbarPopovers();
     render();
-    if (tabName === 'data_studio' && window.fetchStudioTable) {
-        window.fetchStudioTable(window.activeStudioTable || 'invoices');
+    if (window.currentTab === 'data_studio' && window.fetchStudioTable) {
+        window.fetchStudioTable(window.activeStudioTable || 'business_groups');
     } else {
         refreshActiveTelemetryTab();
     }
@@ -234,14 +217,6 @@ window.setBranchScope = (unitId) => {
     window.activeBranchScope = unitId || 'ALL';
     localStorage.setItem('sri_nathi_branch_scope', window.activeBranchScope);
     closeTopbarPopovers();
-    render();
-    refreshActiveTelemetryTab();
-};
-
-window.setDateRange = (range) => {
-    if (!DATE_RANGES.some(r => r.id === range)) return;
-    window.activeDateRange = range;
-    localStorage.setItem('sri_nathi_date_range', range);
     render();
     refreshActiveTelemetryTab();
 };
@@ -453,11 +428,7 @@ const renderNotificationItemsHTML = (items) => {
 const renderTabContent = () => {
     switch (window.currentTab) {
         case 'overview': return renderOverviewTab();
-        case 'reports':
-            return renderReportsTab();
-        case 'pos': return renderPosTab();
         case 'branches': return renderBranchesTab();
-        case 'billing_rules': return renderBillingRulesTab();
         case 'data_studio': return renderDataStudioTab();
         case 'access': return renderAccessTab();
         case 'sessions': return renderSessionsTab();
@@ -750,16 +721,13 @@ export const render = () => {
         {
             title: null,
             items: [
-                { id: 'overview', label: 'Overview', icon: icons.overview },
-                { id: 'reports', label: 'Reports Studio', icon: icons.reports }
+                { id: 'overview', label: 'Overview', icon: icons.overview }
             ]
         },
         {
-            title: 'Core Master Data',
+            title: 'Organization & Fleet',
             items: [
-                { id: 'pos', label: 'Catalog & Pricing', icon: icons.pos },
-                { id: 'branches', label: 'Business Group & Location', icon: icons.branch },
-                { id: 'billing_rules', label: 'Tax & Billing Policies', icon: icons.billing }
+                { id: 'branches', label: 'Business Group & Location', icon: icons.branch }
             ]
         },
         {
@@ -840,15 +808,6 @@ export const render = () => {
                                 ${icons.externalLink}
                             </button>
                         </div>
-                    </div>
-
-                    <!-- Global Timeframe Pill -->
-                    <div class="timeframe-group" role="group" aria-label="Global Timeframe">
-                        ${DATE_RANGES.map(r => `
-                            <button type="button" class="timeframe-pill ${window.activeDateRange === r.id ? 'active' : ''}" onclick="window.setDateRange('${r.id}')">
-                                ${r.label}
-                            </button>
-                        `).join('')}
                     </div>
                 </div>
 
@@ -997,28 +956,23 @@ window.openCommandPalette = () => {
     const nextDensityLabel = window.tableDensity === 'compact' ? 'Switch to Default Table Density' : 'Switch to Compact Table Density';
 
     const commands = [
-        // All 12 Navigation Tabs
-        { label: 'Overview — Executive Administration', category: 'Navigate', action: "window.closeModal(); window.navigateTab('overview');" },
-        { label: 'Reports Studio — Analytics & Exports', category: 'Navigate', action: "window.closeModal(); window.navigateTab('reports');" },
-        { label: 'Catalog & Pricing Management', category: 'Navigate', action: "window.closeModal(); window.navigateTab('pos');" },
+        // All Navigation Tabs
+        { label: 'Overview — IT Operations & System Health', category: 'Navigate', action: "window.closeModal(); window.navigateTab('overview');" },
         { label: 'Business Group & Location — Groups, Unit Codes & Fleet', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branches');" },
-        { label: 'Tax & Billing Policies', category: 'Navigate', action: "window.closeModal(); window.navigateTab('billing_rules');" },
-        { label: 'Master Data Explorer', category: 'Navigate', action: "window.closeModal(); window.navigateTab('data_studio');" },
+        { label: 'Master Data Explorer — IT Governance Tables', category: 'Navigate', action: "window.closeModal(); window.navigateTab('data_studio');" },
         { label: 'User Roles & Access Permissions', category: 'Navigate', action: "window.closeModal(); window.navigateTab('access');" },
         { label: 'Sessions & Logins — Active Users, IP & Location', category: 'Navigate', action: "window.closeModal(); window.navigateTab('sessions');" },
-        { label: 'Connected Services & Gateways', category: 'Navigate', action: "window.closeModal(); window.navigateTab('integrations');" },
+        { label: 'Connected Services & Payment Gateways', category: 'Navigate', action: "window.closeModal(); window.navigateTab('integrations');" },
         { label: 'Corporate Brand & Legal Profile', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branding');" },
         { label: 'System Audit & Activity Trail', category: 'Navigate', action: "window.closeModal(); window.navigateTab('activity');" },
         { label: 'System Reliability & Diagnostics', category: 'Navigate', action: "window.closeModal(); window.navigateTab('infrastructure');" },
         { label: 'Data Archive & Recycle Bin', category: 'Navigate', action: "window.closeModal(); window.navigateTab('archive');" },
 
         // Quick Workspace Actions
-        { label: 'Bulk Price Adjustment Calculator', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openBulkPriceModal && window.openBulkPriceModal(), 150);" },
-        { label: 'Add New Product Item', category: 'Catalog', action: "window.closeModal(); window.navigateTab('pos'); setTimeout(() => window.openModal('menu', 'add'), 150);" },
         { label: 'Add Business Group', category: 'Groups', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openGroupModal && window.openGroupModal('add'), 150);" },
         { label: 'Add Business Location / Unit Code', category: 'Locations', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal && window.openBranchModal('add'), 150);" },
-        { label: 'Explore Invoices Master Ledger', category: 'Ledger', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('invoices'), 150);" },
-        { label: 'Explore Staff & Personnel Ledger', category: 'Personnel', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('employees'), 150);" },
+        { label: 'Explore Entity Change History', category: 'Governance', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('entity_change_history'), 150);" },
+        { label: 'Explore System Audit Logs', category: 'Governance', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('audit_logs'), 150);" },
         { label: 'Test Payment Terminal Gateway', category: 'Services', action: "window.closeModal(); window.navigateTab('integrations'); setTimeout(() => window.testIntegrationPing && window.testIntegrationPing('pine-labs'), 150);" },
         { label: 'Generate Verified Archive Snapshot', category: 'Reliability', action: "window.closeModal(); window.navigateTab('infrastructure'); setTimeout(() => window.triggerLiveBackup && window.triggerLiveBackup(), 150);" },
 
@@ -1046,7 +1000,7 @@ window.openCommandPalette = () => {
         <div class="modal-card" style="max-width: 600px; margin-top: -80px;" onclick="event.stopPropagation()">
             <div class="cp-header">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                <input type="text" id="cp-search-input" class="cp-input" placeholder="Search 13 tabs, actions, branches, or theme..." oninput="window.filterCommandPalette(this.value)">
+                <input type="text" id="cp-search-input" class="cp-input" placeholder="Search tabs, actions, locations, or theme..." oninput="window.filterCommandPalette(this.value)">
                 <button class="cp-close-btn" onclick="window.closeModal()" title="Close search (ESC)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>

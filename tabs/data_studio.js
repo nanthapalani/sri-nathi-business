@@ -11,13 +11,6 @@ import {
 } from '../utils.js';
 
 const STUDIO_TABLES = [
-    { key: 'invoices', label: 'Invoices & Sales', schema: 'public' },
-    { key: 'catering_orders', label: 'Catering Orders', schema: 'sales' },
-    { key: 'employees', label: 'Staff & Personnel', schema: 'hrs' },
-    { key: 'customers', label: 'Customer Directory', schema: 'customer' },
-    { key: 'inventory', label: 'Inventory Items', schema: 'sales' },
-    { key: 'vendors', label: 'Suppliers & Vendors', schema: 'sales' },
-    { key: 'utility_bills', label: 'Operating Expenses', schema: 'finance' },
     { key: 'business_groups', label: 'Business Groups', schema: 'public' },
     { key: 'units', label: 'Business Locations', schema: 'public' },
     { key: 'entity_change_history', label: 'Entity Change History', schema: 'public' },
@@ -43,7 +36,9 @@ export const renderDataStudioTab = () => {
     ensureStudioPopoverListener();
 
     const icons = getIcons();
-    const activeTableKey = window.activeStudioTable || 'invoices';
+    const activeTableKey = STUDIO_TABLES.some(t => t.key === window.activeStudioTable)
+        ? window.activeStudioTable
+        : 'business_groups';
     const activeTable = STUDIO_TABLES.find(t => t.key === activeTableKey) || STUDIO_TABLES[0];
 
     const rawData = Array.isArray(window.studioTableData) ? window.studioTableData : [];
@@ -94,7 +89,7 @@ export const renderDataStudioTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Master Data Explorer</h1>
-                    <p>Universal table inspector, live record drawer editor, and CSV report generator for all enterprise collections.</p>
+                    <p>Inspect and audit IT governance tables: business groups, locations, change history, and system audit logs.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportStudioTableCSV()">
@@ -299,7 +294,7 @@ window.clearStudioAttrFilters = () => {
 
 window.toggleStudioDeleted = () => {
     window.studioShowDeleted = !window.studioShowDeleted;
-    const tableKey = window.activeStudioTable || 'invoices';
+    const tableKey = window.activeStudioTable || 'business_groups';
     window.fetchStudioTable(tableKey);
 };
 
@@ -334,7 +329,7 @@ window.openStudioInspector = (filteredIndex) => {
     if (!row) return;
 
     window._studioInspectingRow = row;
-    const tableKey = window.activeStudioTable || 'invoices';
+    const tableKey = window.activeStudioTable || 'business_groups';
     const rowId = row.id ?? '';
     const fieldKeys = Object.keys(row);
     const jsonStr = JSON.stringify(row, null, 2);
@@ -431,7 +426,7 @@ window.saveStudioDrawerRow = async (rowId) => {
 
     showLoading('Updating database record...');
     const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-    const tableKey = window.activeStudioTable || 'invoices';
+    const tableKey = window.activeStudioTable || 'business_groups';
 
     try {
         const res = await fetch('/api/business/row', {
@@ -467,7 +462,7 @@ window.selectStudioTable = (tableKey) => {
     window.fetchStudioTable(tableKey);
 };
 
-window.fetchStudioTable = async (tableKey = 'invoices') => {
+window.fetchStudioTable = async (tableKey = 'business_groups') => {
     showLoading(`Loading ${tableKey} data from database...`);
     const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
     const showDeleted = Boolean(window.studioShowDeleted);
@@ -515,7 +510,7 @@ window.openStudioEditModal = (row) => {
         document.body.appendChild(modalEl);
     }
 
-    const tableKey = window.activeStudioTable || 'invoices';
+    const tableKey = window.activeStudioTable || 'business_groups';
     const jsonStr = JSON.stringify(row, null, 2);
 
     modalEl.innerHTML = `
@@ -554,7 +549,7 @@ window.saveStudioRow = async (rowId) => {
 
     showLoading('Updating database record...');
     const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-    const tableKey = window.activeStudioTable || 'invoices';
+    const tableKey = window.activeStudioTable || 'business_groups';
 
     try {
         const res = await fetch('/api/business/row', {
@@ -584,7 +579,7 @@ window.deleteStudioRow = async (rowId) => {
     if (!confirm(`Are you sure you want to delete row ${rowId}?`)) return;
     showLoading('Deleting database record...');
     const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-    const tableKey = window.activeStudioTable || 'invoices';
+    const tableKey = window.activeStudioTable || 'business_groups';
 
     try {
         const res = await fetch(`/api/business/row/${encodeURIComponent(tableKey)}/${encodeURIComponent(rowId)}`, {
