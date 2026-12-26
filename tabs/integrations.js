@@ -352,11 +352,11 @@ const renderServicesGrid = (st, icons) => {
                                     ${serviceIcon(svc.service_key, icons)}
                                 </div>
                                 <div style="flex:1; min-width:0;">
-                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                        <h3 class="int-card-title">${escapeHTML(svc.display_name)}</h3>
+                                    <h3 class="int-card-title">${escapeHTML(svc.display_name)}</h3>
+                                    <div class="int-card-cat">
+                                        <span>${escapeHTML(meta.categoryLabel || svc.category)}</span>
                                         ${modePill}
                                     </div>
-                                    <div class="int-card-cat">${escapeHTML(meta.categoryLabel || svc.category)}</div>
                                 </div>
                                 <label class="int-switch" title="${svc.enabled ? 'Disable service' : 'Enable service'}">
                                     <input type="checkbox" ${svc.enabled ? 'checked' : ''} onchange="window.toggleServiceEnabled('${escapeHTML(svc.service_key)}', this.checked)">
@@ -387,8 +387,8 @@ const renderServicesGrid = (st, icons) => {
                                     <button type="button" class="btn btn-sm btn-secondary ${isTesting ? 'is-testing' : ''}" onclick="window.testSingleService('${escapeHTML(svc.service_key)}')" ${isTesting ? 'disabled' : ''}>
                                         ${icons.refresh} ${isTesting ? 'Probing…' : 'Test'}
                                     </button>
-                                    <button type="button" class="btn btn-sm btn-primary" onclick="window.openServiceConfigDrawer('${escapeHTML(svc.service_key)}')">
-                                        Configure &rarr;
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceConfigDrawer('${escapeHTML(svc.service_key)}')">
+                                        Configure
                                     </button>
                                 </div>
                             </div>
