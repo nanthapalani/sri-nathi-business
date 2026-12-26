@@ -592,6 +592,9 @@ export const renderBranchesTab = () => {
                                                 <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px; color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
                                                     ${isActive ? 'Deactivate' : 'Activate'}
                                                 </button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px; color: var(--danger);" onclick="window.deleteBranch('${safeUnitId}')" title="Delete Location">
+                                                    ${icons.trash}
+                                                </button>
                                             </td>
                                         </tr>
                                     `;
@@ -702,6 +705,9 @@ export const renderBranchesTab = () => {
                                         </button>
                                         <button type="button" class="btn btn-sm btn-secondary" style="color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
                                             ${isActive ? 'Deactivate' : 'Activate'}
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" style="color: var(--danger);" onclick="window.deleteBranch('${safeUnitId}')" title="Delete Location">
+                                            ${icons.trash}
                                         </button>
                                     </div>
                                 </div>
@@ -1926,6 +1932,46 @@ window.openEntityHistoryDrawer = async (entityType, entityId, entityTitle) => {
 // ==========================================
 // LOCATION STATUS & DATE TRACK CONTROLLERS
 // ==========================================
+window.deleteBranch = async (branchId) => {
+    const unit = getLiveUnits().find(u => u.id === branchId);
+    const label = unit
+        ? (window.formatLocationLabel ? window.formatLocationLabel(unit) : `${unit.code ? `${String(unit.code).toUpperCase()} · ` : ''}${unit.name || unit.id}`)
+        : branchId;
+    const staffCnt = Number(unit?.staff_count || 0);
+    if (staffCnt > 0) {
+        showToast(`Cannot delete "${label}": ${staffCnt} active staff member(s) are still assigned to this location.`, 'error');
+        return;
+    }
+    if (!confirm(`Delete Location "${label}"? It will be moved to Data Archive.`)) return;
+
+    showLoading('Deleting location...');
+    try {
+        const res = await fetch(`/api/business/units/${encodeURIComponent(branchId)}`, {
+            method: 'DELETE',
+            headers: authHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            const db = getDB();
+            if (Array.isArray(db.units)) {
+                db.units = db.units.filter(u => u.id !== branchId);
+            }
+            if (Array.isArray(window.branchesList)) {
+                window.branchesList = window.branchesList.filter(u => u.id !== branchId);
+            }
+            showToast(`Location "${label}" deleted and archived`, 'success');
+            await window.fetchBranchesFleetData(false);
+        } else {
+            showToast(data.detail || 'Failed to delete location', 'error');
+        }
+    } catch (e) {
+        showToast('Communication error deleting location', 'error');
+    } finally {
+        hideLoading();
+        if (window.render) window.render();
+    }
+};
+
 window.toggleBranchStatus = async (branchId, newStatus) => {
     showLoading('Updating location operating status...');
     try {

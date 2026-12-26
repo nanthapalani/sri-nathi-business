@@ -19,7 +19,7 @@ import { initSync, syncBackend } from './sync.js';
 import { renderOverviewTab } from './tabs/overview.js?v=32';
 import { renderReportsTab } from './tabs/reports.js?v=32';
 import { renderPosTab } from './tabs/pos.js?v=32';
-import { renderBranchesTab } from './tabs/branches.js?v=32';
+import { renderBranchesTab } from './tabs/branches.js?v=33';
 import { renderBillingRulesTab } from './tabs/billing_rules.js?v=32';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=32';
 import { renderAccessTab } from './tabs/access.js?v=32';
