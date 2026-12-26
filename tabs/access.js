@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=15';
+import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=16';
 import {
     API_BASE,
     getIcons,

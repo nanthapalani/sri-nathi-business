@@ -863,6 +863,7 @@ export const getDB = () => {
   }
   return LOCAL_DB_CACHE;
 };
+const READ_ONLY_SYNC_KEYS = new Set(['audit_logs', 'entity_change_history', 'storage']);
 export const saveDB = async (db) => {
   const currentUnitId = getUnitId();
   const token = SecureStorage.getItem('sri_nathi_jwt_token');
@@ -872,6 +873,7 @@ export const saveDB = async (db) => {
   if (sessionToken) headers['X-Session-Token'] = sessionToken;
   // Background differential synchronization
   for (const key of allowedKeys) {
+    if (READ_ONLY_SYNC_KEYS.has(key)) continue;
     if (!LOCAL_DB_CACHE[key] || !LAST_SYNC_STATE[key]) continue;
     
     const currentList = LOCAL_DB_CACHE[key];

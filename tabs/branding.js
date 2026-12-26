@@ -1,4 +1,4 @@
-import { getDB } from '/shared/db.js?v=15';
+import { getDB } from '/shared/db.js?v=16';
 import { getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js';
 
 export const renderBrandingTab = () => {

@@ -1,4 +1,4 @@
-import { getDB, saveDB, LAST_SYNC_STATE, flushOfflineQueue, getOfflineQueueCount } from '/shared/db.js?v=15';
+import { getDB, saveDB, LAST_SYNC_STATE, flushOfflineQueue, getOfflineQueueCount } from '/shared/db.js?v=16';
 import { API_BASE } from './utils.js';
 
 window.auditLogs = [];

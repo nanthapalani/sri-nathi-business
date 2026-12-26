@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector, logAudit, syncLastStateKey } from '/shared/db.js?v=15';
+import { getDB, saveDB, SecureAPIConnector, logAudit, syncLastStateKey } from '/shared/db.js?v=16';
 import {
     getIcons,
     showToast,
@@ -22,7 +22,7 @@ import { renderBranchesTab } from './tabs/branches.js?v=34';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=33';
 import { renderAccessTab } from './tabs/access.js?v=34';
 import { renderSessionsTab } from './tabs/sessions.js?v=34';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=34';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=35';
 import { renderBrandingTab } from './tabs/branding.js?v=33';
 import { renderActivityTab } from './tabs/activity.js?v=33';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=33';

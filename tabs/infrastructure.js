@@ -8,7 +8,7 @@ import {
     renderEmptyState,
     escapeHTML
 } from '../utils.js';
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=16';
 
 const TRACKER_SLOTS = 40;
 const SAMPLES_STORAGE_KEY = 'sri_nathi_live_ping_samples';

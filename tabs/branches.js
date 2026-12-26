@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector, LAST_SYNC_STATE } from '/shared/db.js?v=15';
+import { getDB, saveDB, SecureAPIConnector, LAST_SYNC_STATE } from '/shared/db.js?v=16';
 import {
     getIcons,
     showToast,

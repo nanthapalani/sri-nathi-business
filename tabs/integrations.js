@@ -1,4 +1,4 @@
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=16';
 import {
     API_BASE,
     escapeHTML,
@@ -277,7 +277,11 @@ export const loadIntegrationsData = async (force = false) => {
             if (d.summary) st.webhookSummary = d.summary;
         }
         if (rzpInfoRes.status === 'fulfilled' && rzpInfoRes.value.ok) {
-            st.razorpayWebhookInfo = rzpInfoRes.value.data || null;
+            const info = rzpInfoRes.value.data || null;
+            if (info && typeof info.callback_url === 'string' && /:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(info.callback_url)) {
+                info.callback_url = `${window.location.origin}/api/webhooks/razorpay`;
+            }
+            st.razorpayWebhookInfo = info;
         }
         st.loaded = true;
     } catch (err) {

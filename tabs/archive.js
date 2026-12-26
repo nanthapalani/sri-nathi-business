@@ -1,4 +1,4 @@
-import { SecureAPIConnector } from '/shared/db.js?v=15';
+import { SecureAPIConnector } from '/shared/db.js?v=16';
 import {
     getIcons,
     showToast,
