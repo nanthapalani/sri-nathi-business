@@ -577,7 +577,7 @@ const isPhysicalLocationRecord = (u) => {
   return uid !== 'mgmt' && ucode !== 'MGMT';
 };
 
-window.fetchDatabaseState = async () => {
+window.fetchDatabaseState = async (onProgress = null) => {
   if (window._authExpiryHandled) return;
 
   const token = getActiveAuthToken();
@@ -591,8 +591,13 @@ window.fetchDatabaseState = async () => {
   if (typeof flushOfflineQueue === 'function') {
     await flushOfflineQueue();
   }
-  for (const key of allowedKeys) {
+  const totalKeys = allowedKeys.length || 1;
+  for (let i = 0; i < allowedKeys.length; i++) {
+    const key = allowedKeys[i];
     if (window._authExpiryHandled) break;
+    if (typeof onProgress === 'function') {
+      try { onProgress(key, i, totalKeys); } catch (_) {}
+    }
     try {
       const data = await SecureAPIConnector.get(key, activeUnitId);
       if (window._authExpiryHandled) break;
@@ -614,6 +619,9 @@ window.fetchDatabaseState = async () => {
       console.error(`Failed to fetch key ${key}:`, e);
       LOCAL_DB_CACHE[key] = [];
       LAST_SYNC_STATE[key] = []; // Missing sync state on catch
+    }
+    if (typeof onProgress === 'function') {
+      try { onProgress(key, i + 1, totalKeys); } catch (_) {}
     }
   }
   if (!Array.isArray(LOCAL_DB_CACHE.business_groups)) {
@@ -2007,6 +2015,41 @@ export const SecuritySuite = {
 };
 window.SecuritySuite = SecuritySuite;
 // Expose sync internals for Business Console and other modules
-export { LAST_SYNC_STATE, flushOfflineQueue };
+const syncLastStateKey = (key, data) => {
+  if (!key) return;
+  const cloned = Array.isArray(data) ? JSON.parse(JSON.stringify(data)) : [];
+  LAST_SYNC_STATE[key] = cloned;
+  if (LOCAL_DB_CACHE && typeof LOCAL_DB_CACHE === 'object') {
+    LOCAL_DB_CACHE[key] = Array.isArray(data) ? data : [];
+  }
+};
+window.syncLastStateKey = syncLastStateKey;
+
+const getOfflineQueueCount = () => {
+  let lsCount = 0;
+  try {
+    const raw = localStorage.getItem('sri_nathi_offline_queue');
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) lsCount = parsed.length;
+  } catch (_) {}
+  return new Promise(async (resolve) => {
+    try {
+      const db = await initIndexedDB();
+      if (!db.objectStoreNames.contains('offline_queue')) {
+        resolve(lsCount);
+        return;
+      }
+      const tx = db.transaction('offline_queue', 'readonly');
+      const req = tx.objectStore('offline_queue').count();
+      req.onsuccess = () => resolve(lsCount + Number(req.result || 0));
+      req.onerror = () => resolve(lsCount);
+    } catch (_) {
+      resolve(lsCount);
+    }
+  });
+};
+window.getOfflineQueueCount = getOfflineQueueCount;
+
+export { LAST_SYNC_STATE, flushOfflineQueue, syncLastStateKey, getOfflineQueueCount };
 // Run database initialization and synchronization once on module load
 initDB();

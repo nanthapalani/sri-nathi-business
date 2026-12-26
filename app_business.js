@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=14';
+import { getDB, saveDB, SecureAPIConnector, logAudit, syncLastStateKey } from '/shared/db.js?v=15';
 import {
     getIcons,
     showToast,
@@ -13,19 +13,20 @@ import {
     escapeHTML
 } from './utils.js';
 import { initAuth } from './auth.js';
-import { initSync, syncBackend } from './sync.js';
+import { initSync, syncBackend } from './sync.js?v=3';
+import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=34';
-import { renderBranchesTab } from './tabs/branches.js?v=33';
+import { renderOverviewTab } from './tabs/overview.js?v=35';
+import { renderBranchesTab } from './tabs/branches.js?v=34';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=33';
-import { renderAccessTab } from './tabs/access.js?v=32';
-import { renderSessionsTab } from './tabs/sessions.js?v=32';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=32';
-import { renderBrandingTab } from './tabs/branding.js?v=32';
-import { renderActivityTab } from './tabs/activity.js?v=32';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=32';
-import { renderArchiveTab } from './tabs/archive.js?v=32';
+import { renderAccessTab } from './tabs/access.js?v=33';
+import { renderSessionsTab } from './tabs/sessions.js?v=33';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=33';
+import { renderBrandingTab } from './tabs/branding.js?v=33';
+import { renderActivityTab } from './tabs/activity.js?v=33';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=33';
+import { renderArchiveTab } from './tabs/archive.js?v=33';
 
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE
@@ -109,8 +110,7 @@ window.fetchBusinessGroupsList = async (silent = true) => {
             const list = Array.isArray(json.data) ? json.data : (Array.isArray(json.groups) ? json.groups : (Array.isArray(json) ? json : null));
             if (Array.isArray(list)) {
                 window.businessGroupsList = list;
-                const db = getDB();
-                db.business_groups = list;
+                syncLastStateKey('business_groups', list);
                 if (!silent && window.render) window.render();
             }
         }
@@ -678,6 +678,7 @@ const updateShellTelemetry = () => {
         notifList.innerHTML = renderNotificationItemsHTML(notifications);
     }
 };
+window.updateShellTelemetry = updateShellTelemetry;
 
 export const renderTabContentDOM = () => {
     const mainEl = document.getElementById('main-content-view');
@@ -915,9 +916,24 @@ export const render = () => {
                                     <span>${escapeHTML(userLabel)}</span>
                                 </div>
                             </div>
-                            <button type="button" class="sidebar-sync-btn" onclick="window.syncBackend()" title="Synchronize Data">
+                            <div id="sidebar-sync-progress" class="sync-inline-progress ${(window._syncUIState && window._syncUIState.status !== 'idle') ? 'active' : ''}">
+                                <div class="sync-inline-progress-meta">
+                                    <span id="sidebar-sync-progress-stage">${escapeHTML(window._syncUIState?.stageLabel || 'Syncing…')}</span>
+                                    <span id="sidebar-sync-progress-pct" class="tabular-nums">${Number(window._syncUIState?.pct || 0)}%</span>
+                                </div>
+                                <div class="sync-inline-track">
+                                    <div id="sidebar-sync-progress-fill" class="sync-inline-fill ${window._syncUIState?.status === 'success' ? 'success' : (window._syncUIState?.status === 'error' ? 'error' : 'shimmer')}" style="width: ${Number(window._syncUIState?.pct || 0)}%;"></div>
+                                </div>
+                            </div>
+                            <button type="button"
+                                    class="sidebar-sync-btn sync-trigger-btn ${window._syncUIState?.status === 'syncing' ? 'is-syncing' : ''}"
+                                    data-sync-trigger="true"
+                                    data-sync-popover="true"
+                                    onclick="window.syncBackend({ manual: true })"
+                                    aria-label="Synchronize Data">
+                                <span class="sync-btn-fill"></span>
                                 ${icons.refresh}
-                                <span class="sidebar-sync-text">Synchronize Data</span>
+                                <span class="sidebar-sync-text sync-btn-label" data-idle-label="Synchronize Data">Synchronize Data</span>
                             </button>
                         </div>
                     </div>
@@ -1188,6 +1204,7 @@ window.handleConsoleSignOut = async (options = {}) => {
 // ==========================================
 const initApp = async () => {
     initAuth(async () => {
+        initSyncUI();
         initSync();
         startSessionHeartbeat();
         render();

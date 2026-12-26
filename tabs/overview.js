@@ -1,4 +1,4 @@
-import { SecureAPIConnector } from '/shared/db.js?v=14';
+import { SecureAPIConnector } from '/shared/db.js?v=15';
 import {
     API_BASE,
     escapeHTML,
@@ -148,7 +148,8 @@ const renderITAlerts = (offlineQueue, unsyncedCount, inactiveUnitsCount, icons) 
             desc: `${unsyncedCount} local dataset change${unsyncedCount === 1 ? '' : 's'} pending cloud push`,
             severity: 'warn',
             btnLabel: 'Sync Now',
-            action: 'window.syncBackend();'
+            isSyncBtn: true,
+            action: 'window.syncBackend({ manual: true });'
         },
         {
             count: inactiveUnitsCount,
@@ -183,9 +184,21 @@ const renderITAlerts = (offlineQueue, unsyncedCount, inactiveUnitsCount, icons) 
                             <div class="property-desc" style="font-size: 12px;">${escapeHTML(it.desc)}</div>
                         </div>
                         <div class="property-actions" style="flex-shrink: 0;">
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="${it.action}">
-                                ${escapeHTML(it.btnLabel)}
-                            </button>
+                            ${it.isSyncBtn ? `
+                                <button type="button"
+                                        class="btn btn-sm btn-secondary sync-trigger-btn ${window._syncUIState?.status === 'syncing' ? 'is-syncing' : ''}"
+                                        data-sync-trigger="true"
+                                        data-sync-popover="true"
+                                        onclick="${it.action}">
+                                    <span class="sync-btn-fill"></span>
+                                    ${icons.refresh}
+                                    <span class="sync-btn-label" data-idle-label="${escapeHTML(it.btnLabel)}">${escapeHTML(it.btnLabel)}</span>
+                                </button>
+                            ` : `
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="${it.action}">
+                                    ${escapeHTML(it.btnLabel)}
+                                </button>
+                            `}
                         </div>
                     </div>
                 `;

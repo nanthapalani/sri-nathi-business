@@ -1,4 +1,4 @@
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=14';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
 import {
     API_BASE,
     escapeHTML,

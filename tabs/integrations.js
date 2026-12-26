@@ -9,7 +9,7 @@ import {
     escapeHTML,
     formatDateTime
 } from '../utils.js';
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=14';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
 
 const getIntegrationState = () => {
     if (!window._integrationsState) {

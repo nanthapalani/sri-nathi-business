@@ -8,7 +8,7 @@ import {
     renderEmptyState,
     escapeHTML
 } from '../utils.js';
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=14';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
 
 const TRACKER_SLOTS = 40;
 const SAMPLES_STORAGE_KEY = 'sri_nathi_live_ping_samples';
@@ -920,17 +920,14 @@ window.optimizeDatabase = async () => {
 };
 
 window.flushSyncQueue = async () => {
-    showLoading('Flushing pending offline mutations...');
     try {
         if (typeof window.syncBackend === 'function') {
-            await window.syncBackend();
+            await window.syncBackend({ manual: true });
         }
         await measureSystemLatency();
-        showSuccessOverlay('Transaction synchronization complete.');
     } catch (_) {
         showToast('Sync flush encountered an error', 'error');
     } finally {
-        hideLoading();
         if (window.renderTabContentDOM) window.renderTabContentDOM();
     }
 };
