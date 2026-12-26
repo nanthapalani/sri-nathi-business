@@ -364,8 +364,6 @@ const renderServicesGrid = (st, icons) => {
                                 </label>
                             </div>
 
-                            <p class="int-card-desc">${escapeHTML(meta.desc || '')}</p>
-
                             <div class="int-card-meta">
                                 <code class="code-mono int-card-endpoint" title="${escapeHTML(serviceSummaryLine(svc))}">${escapeHTML(serviceSummaryLine(svc))}</code>
                                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap;">
