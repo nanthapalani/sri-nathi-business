@@ -1236,22 +1236,38 @@ const initApp = async () => {
     initAuth(async () => {
         initSync();
         startSessionHeartbeat();
-        
+        render();
+
+        const tasks = [];
         if (window.fetchBusinessGroupsList) {
-            await window.fetchBusinessGroupsList(true);
+            tasks.push(window.fetchBusinessGroupsList(true));
         }
 
-        try {
-            const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-            const res = await fetch('/api/system/status', {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (res.ok) {
-                window.systemStatus = await res.json();
-            }
-        } catch (e) {}
+        tasks.push((async () => {
+            try {
+                const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+                try {
+                    const res = await fetch('/api/system/status', {
+                        headers: { 'Authorization': `Bearer ${token}` },
+                        signal: controller ? controller.signal : undefined
+                    });
+                    if (res.ok) {
+                        window.systemStatus = await res.json();
+                    }
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            } catch (e) {}
+        })());
 
-        render();
+        await Promise.allSettled(tasks);
+        const activeEl = document.activeElement;
+        const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+        if (!document.querySelector('.modal-overlay') && !isTyping) {
+            render();
+        }
     });
 };
 
