@@ -139,7 +139,7 @@ const SERVICE_META = {
         fields: [
             { key: 'tenant_id', label: 'Azure Tenant ID', type: 'text', placeholder: 'contoso.onmicrosoft.com', mono: true },
             { key: 'client_id', label: 'Azure App Client ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', mono: true },
-            { key: 'backup_folder', label: 'Target Archive Folder', type: 'text', placeholder: '/SriNathi_Backups/Production', mono: true },
+            { key: 'backup_folder', label: 'Target Archive Folder', type: 'text', placeholder: 'e.g. /Backups', mono: true },
             { key: 'auto_sync_interval_mins', label: 'Sync Interval (minutes)', type: 'number', placeholder: '30' }
         ],
         secretFields: [
@@ -218,7 +218,7 @@ const serviceSummaryLine = (svc) => {
         case 'razorpay': return c.key_id || 'Key ID not set';
         case 'upi_gateway': return c.vpa_id || 'VPA not configured';
         case 'pine_labs': return c.terminal_ip ? `${c.terminal_ip}:${c.terminal_port || 8080}` : 'Terminal IP not set';
-        case 'onedrive': return c.backup_folder || c.tenant_id || 'Azure app not linked';
+        case 'onedrive': return c.tenant_id ? (c.backup_folder || c.tenant_id) : 'Azure app not linked';
         case 'smtp_email': return c.host ? `${c.host}:${c.port || 587}` : 'SMTP host not set';
         case 'swiggy_zomato': {
             const parts = [];
