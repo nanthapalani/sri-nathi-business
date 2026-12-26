@@ -1,1102 +1,1218 @@
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
 import {
+    API_BASE,
+    escapeHTML,
+    formatDateTime,
     getIcons,
-    showToast,
+    openSlideDrawer,
+    closeSlideDrawer,
+    renderEmptyState,
     showLoading,
     hideLoading,
-    showSuccessOverlay,
-    openSlideDrawer,
-    renderEmptyState,
-    escapeHTML,
-    formatDateTime
+    showToast
 } from '../utils.js';
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=15';
 
-const getIntegrationState = () => {
-    if (!window._integrationsState) {
-        window._integrationsState = {
-            loaded: false,
+const getState = () => {
+    if (!window._integrationsHubState) {
+        window._integrationsHubState = {
             loading: false,
-            integrations: null,
-            emailSettings: null,
+            loaded: false,
+            subTab: 'services', // 'services' | 'email' | 'webhooks' | 'logs'
+            categoryFilter: 'all',
+            searchQuery: '',
+            logStatusFilter: 'all',
+            logRuleFilter: 'all',
+            logSearch: '',
+            services: [],
+            summary: { total: 0, healthy: 0, degraded: 0, failed: 0, unverified: 0 },
+            emailSettings: {},
             webhookRules: [],
             webhookLogs: [],
-            rulesError: null,
-            logsError: null,
-            showNewRuleForm: false,
-            lastTestEmail: null
+            webhookSummary: { total_24h: 0, success_24h: 0, failed_24h: 0, success_rate_24h: 100, avg_latency_ms: 0 },
+            razorpayWebhookInfo: null,
+            testingMap: {},
+            testingAll: false,
+            drawerServiceKey: null,
+            drawerProbeResult: null,
+            editingRuleId: null,
+            customHeaderRows: [],
+            emailTestResult: null,
+            emailTestMailbox: 'default',
+            emailTestTo: ''
         };
     }
-    return window._integrationsState;
+    return window._integrationsHubState;
 };
 
 const apiCall = async (url, options = {}) => {
-    if (SecureAPIConnector && typeof SecureAPIConnector.fetch === 'function') {
-        return await SecureAPIConnector.fetch(url, options);
+    const fullUrl = url.startsWith('http') ? url : `${API_BASE}${url}`;
+    const method = (options.method || 'GET').toUpperCase();
+    const hdrs = SecureAPIConnector?.getHeaders
+        ? SecureAPIConnector.getHeaders(method, fullUrl, options.body || '')
+        : { 'Content-Type': 'application/json' };
+    if (!hdrs['Authorization']) {
+        const token = localStorage.getItem('sri_nathi_jwt_token')
+            || localStorage.getItem('sri_nathi_token')
+            || sessionStorage.getItem('sri_nathi_session_token');
+        if (token) hdrs['Authorization'] = `Bearer ${token}`;
     }
-    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
-    const headers = {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-        ...(options.headers || {})
-    };
-    return await fetch(url, { ...options, headers });
+    return fetch(fullUrl, {
+        ...options,
+        headers: { ...hdrs, ...(options.headers || {}) },
+        cache: 'no-store'
+    });
 };
 
 const parseEnvelope = async (res) => {
-    if (!res) return { ok: false, status: 0, payload: null };
-    let payload = null;
-    try {
-        payload = await res.json();
-    } catch (_) {
-        payload = null;
+    const json = await res.json().catch(() => ({}));
+    return {
+        ok: res.ok && json.status !== 'error',
+        httpStatus: res.status,
+        data: json.data !== undefined ? json.data : json,
+        message: json.message || json.detail || ''
+    };
+};
+
+const formatRelative = (iso) => {
+    if (!iso) return 'Never tested';
+    const ms = new Date(iso).getTime();
+    if (!Number.isFinite(ms)) return 'Never tested';
+    const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (sec < 15) return 'Just now';
+    if (sec < 60) return `${sec}s ago`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr}h ago`;
+    return `${Math.floor(hr / 24)}d ago`;
+};
+
+const SERVICE_META = {
+    razorpay: {
+        short: 'Razorpay',
+        categoryLabel: 'Payments',
+        accent: '#2563eb',
+        desc: 'Online checkout, Customer Portal payments, refunds, and webhook verification.',
+        fields: [
+            { key: 'key_id', label: 'Key ID', type: 'text', placeholder: 'rzp_test_... or rzp_live_...', mono: true },
+            { key: 'currency', label: 'Currency', type: 'text', placeholder: 'INR' },
+            { key: 'auto_capture', label: 'Auto-capture authorized payments', type: 'checkbox' }
+        ],
+        secretFields: [
+            { key: 'key_secret', label: 'Key Secret', placeholder: 'Enter new Razorpay Key Secret' },
+            { key: 'webhook_secret', label: 'Webhook Secret (for Customer Portal)', placeholder: 'whsec_...' }
+        ]
+    },
+    upi_gateway: {
+        short: 'UPI Direct',
+        categoryLabel: 'Payments',
+        accent: '#059669',
+        desc: 'Direct merchant UPI VPA validation and QR settlement configuration.',
+        fields: [
+            { key: 'vpa_id', label: 'Merchant VPA ID', type: 'text', placeholder: 'srinathi@icici', mono: true },
+            { key: 'merchant_name', label: 'Merchant Display Name', type: 'text', placeholder: 'Sri Nathi Foods Pvt Ltd' },
+            { key: 'auto_settle', label: 'Auto-reconcile UPI settlements', type: 'checkbox' }
+        ],
+        secretFields: [
+            { key: 'merchant_salt', label: 'Merchant Salt / Hash Key', placeholder: 'Optional gateway salt' }
+        ]
+    },
+    pine_labs: {
+        short: 'Pine Labs POS',
+        categoryLabel: 'POS & Delivery',
+        accent: '#d97706',
+        desc: 'In-store Cloud POS terminal TCP handshake and merchant binding.',
+        fields: [
+            { key: 'merchant_id', label: 'Merchant ID', type: 'text', placeholder: 'MERCHANT_SRI_NATHI_01', mono: true },
+            { key: 'terminal_ip', label: 'Terminal IP Address', type: 'text', placeholder: '192.168.1.150', mono: true },
+            { key: 'terminal_port', label: 'Terminal Port', type: 'number', placeholder: '8080' }
+        ],
+        secretFields: [
+            { key: 'api_key', label: 'POS API Key', placeholder: 'PL_LIVE_...' }
+        ]
+    },
+    onedrive: {
+        short: 'OneDrive Archive',
+        categoryLabel: 'Email & Cloud',
+        accent: '#0284c7',
+        desc: 'Automated Microsoft Graph OAuth backup uploads to OneDrive.',
+        fields: [
+            { key: 'tenant_id', label: 'Azure Tenant ID', type: 'text', placeholder: 'contoso.onmicrosoft.com', mono: true },
+            { key: 'client_id', label: 'Azure App Client ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', mono: true },
+            { key: 'backup_folder', label: 'Target Archive Folder', type: 'text', placeholder: '/SriNathi_Backups/Production', mono: true },
+            { key: 'auto_sync_interval_mins', label: 'Sync Interval (minutes)', type: 'number', placeholder: '30' }
+        ],
+        secretFields: [
+            { key: 'client_secret', label: 'Azure Client Secret', placeholder: 'Enter client secret' }
+        ]
+    },
+    smtp_email: {
+        short: 'SMTP Email',
+        categoryLabel: 'Email & Cloud',
+        accent: '#7c3aed',
+        desc: 'Outbound SMTP relay for transactional alerts, OTPs, and reports.',
+        fields: [
+            { key: 'host', label: 'SMTP Host', type: 'text', placeholder: 'smtp.office365.com', mono: true },
+            { key: 'port', label: 'SMTP Port', type: 'number', placeholder: '587' },
+            { key: 'username', label: 'SMTP Username', type: 'text', placeholder: 'notifications@srinathi.in', mono: true },
+            { key: 'sender_name', label: 'Sender Display Name', type: 'text', placeholder: 'Sri Nathi Notifications' },
+            { key: 'use_tls', label: 'Use STARTTLS encryption', type: 'checkbox' }
+        ],
+        secretFields: [
+            { key: 'password', label: 'SMTP Password / App Secret', placeholder: 'Enter SMTP password' }
+        ]
+    },
+    swiggy_zomato: {
+        short: 'Swiggy & Zomato',
+        categoryLabel: 'POS & Delivery',
+        accent: '#dc2626',
+        desc: 'Delivery aggregator restaurant IDs and inbound webhook signature secrets.',
+        fields: [
+            { key: 'swiggy_enabled', label: 'Enable Swiggy ingestion', type: 'checkbox' },
+            { key: 'swiggy_restaurant_id', label: 'Swiggy Restaurant ID', type: 'text', placeholder: 'SW-KAR-8921', mono: true },
+            { key: 'zomato_enabled', label: 'Enable Zomato ingestion', type: 'checkbox' },
+            { key: 'zomato_restaurant_id', label: 'Zomato Restaurant ID', type: 'text', placeholder: 'ZO-KAR-4412', mono: true },
+            { key: 'auto_accept_orders', label: 'Auto-accept verified partner orders', type: 'checkbox' }
+        ],
+        secretFields: [
+            { key: 'swiggy_webhook_secret', label: 'Swiggy Webhook Secret', placeholder: 'HMAC verification secret' },
+            { key: 'zomato_webhook_secret', label: 'Zomato Webhook Secret', placeholder: 'HMAC verification secret' }
+        ]
     }
-    return { ok: res.ok, status: res.status, payload };
+};
+
+const EVENT_TYPE_OPTIONS = [
+    'payment.captured',
+    'payment.failed',
+    'order.paid',
+    'POS_BILL',
+    'CATERING_BOOKED',
+    'USER_LOCKED',
+    'SESSION_REVOKED',
+    'GROUP_UPDATED',
+    'LOCATION_UPDATED',
+    'BACKUP_COMPLETED'
+];
+
+const statusBadgeHTML = (status, latencyMs = null, enabled = true) => {
+    if (!enabled) {
+        return `<span class="int-status-pill disabled"><span class="int-dot"></span>Disabled</span>`;
+    }
+    const st = String(status || 'UNVERIFIED').toUpperCase();
+    const lat = latencyMs !== null && latencyMs !== undefined ? ` · ${latencyMs}ms` : '';
+    if (st === 'HEALTHY') {
+        return `<span class="int-status-pill healthy"><span class="int-dot"></span>Healthy${lat}</span>`;
+    }
+    if (st === 'DEGRADED') {
+        return `<span class="int-status-pill degraded"><span class="int-dot"></span>Degraded${lat}</span>`;
+    }
+    if (st === 'FAILED') {
+        return `<span class="int-status-pill failed"><span class="int-dot"></span>Failed${lat}</span>`;
+    }
+    return `<span class="int-status-pill unverified"><span class="int-dot"></span>Unverified</span>`;
+};
+
+const serviceSummaryLine = (svc) => {
+    const c = svc.config || {};
+    switch (svc.service_key) {
+        case 'razorpay': return c.key_id || 'Key ID not set';
+        case 'upi_gateway': return c.vpa_id || 'VPA not configured';
+        case 'pine_labs': return c.terminal_ip ? `${c.terminal_ip}:${c.terminal_port || 8080}` : 'Terminal IP not set';
+        case 'onedrive': return c.backup_folder || c.tenant_id || 'Azure app not linked';
+        case 'smtp_email': return c.host ? `${c.host}:${c.port || 587}` : 'SMTP host not set';
+        case 'swiggy_zomato': {
+            const parts = [];
+            if (c.swiggy_enabled) parts.push(`Swiggy ${c.swiggy_restaurant_id || '(no ID)'}`);
+            if (c.zomato_enabled) parts.push(`Zomato ${c.zomato_restaurant_id || '(no ID)'}`);
+            return parts.length ? parts.join(' · ') : 'No partners enabled';
+        }
+        default: return '-';
+    }
+};
+
+const serviceIcon = (key, icons) => {
+    if (key === 'razorpay' || key === 'upi_gateway') return icons.creditCard;
+    if (key === 'pine_labs') return icons.pos || icons.server || icons.creditCard;
+    if (key === 'onedrive') return icons.cloud;
+    if (key === 'smtp_email') return icons.mail;
+    if (key === 'swiggy_zomato') return icons.truck || icons.webhook;
+    return icons.integrations;
+};
+
+const rerender = () => {
+    if (window.currentTab === 'integrations' && window.renderTabContentDOM) {
+        window.renderTabContentDOM();
+    }
 };
 
 export const loadIntegrationsData = async (force = false) => {
-    const state = getIntegrationState();
-    if (state.loading) return;
-    if (state.loaded && !force) return;
+    const st = getState();
+    if (st.loading && !force) return;
+    st.loading = true;
+    if (!st.loaded) rerender();
 
-    state.loading = true;
     try {
-        const [intRes, emailRes, rulesRes, logsRes] = await Promise.all([
-            apiCall('/api/business/integrations').then(parseEnvelope).catch(() => ({ ok: false, payload: null })),
-            apiCall('/api/business/email-settings').then(parseEnvelope).catch(() => ({ ok: false, payload: null })),
-            apiCall('/api/business/webhooks/rules').then(parseEnvelope).catch(() => ({ ok: false, payload: null })),
-            apiCall('/api/business/webhooks/logs?limit=25').then(parseEnvelope).catch(() => ({ ok: false, payload: null }))
+        const [intRes, emailRes, rulesRes, logsRes, rzpInfoRes] = await Promise.allSettled([
+            apiCall('/api/business/integrations').then(parseEnvelope),
+            apiCall('/api/business/email-settings').then(parseEnvelope),
+            apiCall('/api/business/webhooks/rules').then(parseEnvelope),
+            apiCall('/api/business/webhooks/logs?limit=100').then(parseEnvelope),
+            apiCall('/api/business/integrations/razorpay/webhook-info').then(parseEnvelope)
         ]);
 
-        if (intRes.ok && intRes.payload) {
-            const cfg = intRes.payload.data || intRes.payload;
-            if (cfg && typeof cfg === 'object') {
-                state.integrations = cfg;
-                window.integrationsConfig = cfg;
-            }
+        if (intRes.status === 'fulfilled' && intRes.value.ok) {
+            const d = intRes.value.data || {};
+            st.services = Array.isArray(d.services) ? d.services : [];
+            st.summary = d.summary || st.summary;
         }
-
-        if (emailRes.ok && emailRes.payload) {
-            const raw = emailRes.payload.data?.settings || emailRes.payload.settings || emailRes.payload.data || emailRes.payload;
-            if (raw && typeof raw === 'object') {
-                state.emailSettings = raw;
-            }
+        if (emailRes.status === 'fulfilled' && emailRes.value.ok) {
+            st.emailSettings = emailRes.value.data || {};
         }
-
-        if (rulesRes.ok && rulesRes.payload) {
-            state.webhookRules = Array.isArray(rulesRes.payload.data)
-                ? rulesRes.payload.data
-                : (Array.isArray(rulesRes.payload) ? rulesRes.payload : []);
-            state.rulesError = null;
-        } else if (rulesRes.status === 403) {
-            state.rulesError = 'Admin permissions required to view webhook rules.';
-        } else if (!rulesRes.ok) {
-            state.rulesError = rulesRes.payload?.detail || 'Unable to load webhook rules.';
+        if (rulesRes.status === 'fulfilled' && rulesRes.value.ok) {
+            st.webhookRules = Array.isArray(rulesRes.value.data) ? rulesRes.value.data : [];
         }
-
-        if (logsRes.ok && logsRes.payload) {
-            state.webhookLogs = Array.isArray(logsRes.payload.data)
-                ? logsRes.payload.data
-                : (Array.isArray(logsRes.payload) ? logsRes.payload : []);
-            state.logsError = null;
-        } else if (logsRes.status === 403) {
-            state.logsError = 'Admin permissions required to view delivery logs.';
-        } else if (!logsRes.ok) {
-            state.logsError = logsRes.payload?.detail || 'Unable to load webhook delivery logs.';
+        if (logsRes.status === 'fulfilled' && logsRes.value.ok) {
+            const d = logsRes.value.data || {};
+            st.webhookLogs = Array.isArray(d.logs) ? d.logs : (Array.isArray(d) ? d : []);
+            if (d.summary) st.webhookSummary = d.summary;
         }
-
-        state.loaded = true;
+        if (rzpInfoRes.status === 'fulfilled' && rzpInfoRes.value.ok) {
+            st.razorpayWebhookInfo = rzpInfoRes.value.data || null;
+        }
+        st.loaded = true;
+    } catch (err) {
+        showToast(err?.message || 'Failed to load Connected Services', 'error');
     } finally {
-        state.loading = false;
-        if (window.currentTab === 'integrations' && window.renderTabContentDOM) {
-            window.renderTabContentDOM();
-        }
+        st.loading = false;
+        rerender();
     }
 };
 window.refreshIntegrationsData = () => loadIntegrationsData(true);
 
-const resolveMailRoutes = (emailSettings, smtpCfg) => {
-    const routesObj = emailSettings?.routes || {};
-    const smtpUser = emailSettings?.smtp_user || smtpCfg?.username || emailSettings?.smtpUser || '';
-    const smtpPassConfigured = Boolean(
-        emailSettings?.smtp_pass ||
-        emailSettings?.smtp_pass_configured ||
-        emailSettings?.auth_ready ||
-        smtpCfg?.password_configured ||
-        smtpCfg?.password
-    );
-    const baseAuthReady = Boolean((emailSettings?.smtp_host || smtpCfg?.host) && smtpUser && smtpPassConfigured);
+const renderServicesGrid = (st, icons) => {
+    const q = (st.searchQuery || '').trim().toLowerCase();
+    const cat = st.categoryFilter || 'all';
 
-    const routeSpecs = [
-        {
-            key: 'default',
-            label: 'Default / OTP & Console Auth',
-            purpose: 'Login verification OTPs, security alerts & fallback notifications',
-            fromEmail: routesObj.default?.from_email || emailSettings?.from_email || smtpUser || 'info@srinathi.in',
-            envVar: 'SMTP_USER'
-        },
-        {
-            key: 'reports',
-            label: 'Daily EOD & Analytics',
-            purpose: 'Automated 23:00 daily sales summaries, GST totals & low-stock digests',
-            fromEmail: routesObj.reports?.from_email || emailSettings?.reports_from_email || 'reports@srinathi.in',
-            envVar: 'SMTP_REPORTS_USER'
-        },
-        {
-            key: 'transactions',
-            label: 'Catering & Customer Receipts',
-            purpose: 'Catering booking confirmations, invoices & digital customer receipts',
-            fromEmail: routesObj.transactions?.from_email || emailSettings?.transactions_from_email || 'transactions@srinathi.in',
-            envVar: 'SMTP_TRANSACTIONS_USER'
-        },
-        {
-            key: 'alerts',
-            label: 'System & Unclosed EOD Warnings',
-            purpose: 'Unclosed batch settlement alerts & operational exception notices',
-            fromEmail: routesObj.alerts?.from_email || emailSettings?.alerts_from_email || 'alerts@srinathi.in',
-            envVar: 'SMTP_ALERTS_USER'
-        }
+    const filtered = st.services.filter(svc => {
+        if (cat !== 'all' && svc.category !== cat) return false;
+        if (!q) return true;
+        const meta = SERVICE_META[svc.service_key] || {};
+        return [svc.display_name, svc.service_key, meta.desc, serviceSummaryLine(svc)]
+            .filter(Boolean).join(' ').toLowerCase().includes(q);
+    });
+
+    const categories = [
+        { id: 'all', label: 'All Services' },
+        { id: 'payments', label: 'Payments' },
+        { id: 'email_cloud', label: 'Email & Cloud' },
+        { id: 'pos_delivery', label: 'POS & Delivery' }
     ];
 
-    return {
-        smtpHost: emailSettings?.smtp_host || smtpCfg?.host || 'smtp.office365.com',
-        smtpPort: emailSettings?.smtp_port || smtpCfg?.port || 587,
-        smtpUser,
-        smtpPass: emailSettings?.smtp_pass || '',
-        fromEmail: emailSettings?.from_email || smtpUser || 'info@srinathi.in',
-        smtpPassConfigured,
-        baseAuthReady,
-        routes: routeSpecs.map(r => {
-            const explicitReady = routesObj[r.key]?.configured;
-            const isConfigured = typeof explicitReady === 'boolean'
-                ? explicitReady
-                : Boolean(r.fromEmail && baseAuthReady);
-            return { ...r, isConfigured };
-        })
-    };
+    if (!st.loaded && st.loading) {
+        return `<div class="int-card-grid">${[1,2,3,4,5,6].map(() => `<div class="int-skeleton-card"></div>`).join('')}</div>`;
+    }
+
+    return `
+        <div class="filter-bar" style="margin-bottom: 16px;">
+            <div class="filter-bar-left" style="gap: 6px; flex-wrap: wrap;">
+                ${categories.map(c => `
+                    <button type="button" class="pill-btn ${cat === c.id ? 'active' : ''}" onclick="window.setIntCategoryFilter('${c.id}')">
+                        ${escapeHTML(c.label)}
+                    </button>
+                `).join('')}
+            </div>
+            <div class="filter-bar-right">
+                <input type="text"
+                       class="form-input"
+                       style="width: 240px; padding: 6px 12px; font-size: 12.5px;"
+                       placeholder="Search gateways & services..."
+                       value="${escapeHTML(st.searchQuery)}"
+                       oninput="window.setIntSearchQuery(this.value)">
+            </div>
+        </div>
+
+        ${!filtered.length ? renderEmptyState('No matching services', 'Try clearing your category filter or search query.') : `
+            <div class="int-card-grid">
+                ${filtered.map(svc => {
+                    const meta = SERVICE_META[svc.service_key] || { accent: '#2563eb', desc: '', categoryLabel: svc.category };
+                    const isTesting = Boolean(st.testingMap[svc.service_key] || st.testingAll);
+                    const secOk = svc.secrets_configured_count > 0;
+                    const modePill = svc.service_key === 'razorpay'
+                        ? `<span class="int-mode-pill ${svc.mode === 'LIVE' ? 'live' : (svc.mode === 'TEST' ? 'test' : '')}">${escapeHTML(svc.mode || 'UNCONFIGURED')}</span>`
+                        : '';
+                    return `
+                        <article class="int-service-card ${svc.enabled ? '' : 'is-disabled'}" style="--svc-accent: ${meta.accent};">
+                            <div class="int-card-accent"></div>
+                            <div class="int-card-top">
+                                <div class="int-card-icon" style="background: ${meta.accent}18; color: ${meta.accent};">
+                                    ${serviceIcon(svc.service_key, icons)}
+                                </div>
+                                <div style="flex:1; min-width:0;">
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <h3 class="int-card-title">${escapeHTML(svc.display_name)}</h3>
+                                        ${modePill}
+                                    </div>
+                                    <div class="int-card-cat">${escapeHTML(meta.categoryLabel || svc.category)}</div>
+                                </div>
+                                <label class="int-switch" title="${svc.enabled ? 'Disable service' : 'Enable service'}">
+                                    <input type="checkbox" ${svc.enabled ? 'checked' : ''} onchange="window.toggleServiceEnabled('${escapeHTML(svc.service_key)}', this.checked)">
+                                    <span class="int-switch-slider"></span>
+                                </label>
+                            </div>
+
+                            <p class="int-card-desc">${escapeHTML(meta.desc || '')}</p>
+
+                            <div class="int-card-meta">
+                                <code class="code-mono int-card-endpoint" title="${escapeHTML(serviceSummaryLine(svc))}">${escapeHTML(serviceSummaryLine(svc))}</code>
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                                    ${statusBadgeHTML(svc.last_test_status, svc.last_test_latency_ms, svc.enabled)}
+                                    <span class="int-vault-chip ${secOk ? 'ok' : ''}">
+                                        ${icons.lock} ${svc.secrets_configured_count}/${svc.secrets_total_count} secrets
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="int-card-footer">
+                                <span class="int-card-tested" title="${escapeHTML(svc.last_test_message || '')}">
+                                    ${escapeHTML(formatRelative(svc.last_tested_at))}
+                                </span>
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceProbeHistory('${escapeHTML(svc.service_key)}')" title="View probe history">
+                                        ${icons.activity}
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-secondary ${isTesting ? 'is-testing' : ''}" onclick="window.testSingleService('${escapeHTML(svc.service_key)}')" ${isTesting ? 'disabled' : ''}>
+                                        ${icons.refresh} ${isTesting ? 'Probing…' : 'Test'}
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="window.openServiceConfigDrawer('${escapeHTML(svc.service_key)}')">
+                                        Configure &rarr;
+                                    </button>
+                                </div>
+                            </div>
+                        </article>
+                    `;
+                }).join('')}
+            </div>
+        `}
+    `;
+};
+
+const renderEmailRoutingSubTab = (st, icons) => {
+    const es = st.emailSettings || {};
+    const routes = [
+        { key: 'default', label: 'Default / System Sender', email: es.from_email || es.default_sender || 'notifications@srinathi.in', desc: 'General enterprise alerts & OTP notifications' },
+        { key: 'reports', label: 'Scheduled Reports', email: es.reports_sender || es.from_email || 'reports@srinathi.in', desc: 'Executive PDF/CSV report digests' },
+        { key: 'transactions', label: 'Billing & Receipts', email: es.transactions_sender || es.from_email || 'billing@srinathi.in', desc: 'Customer invoices & payment confirmations' },
+        { key: 'alerts', label: 'Security & IT Alerts', email: es.alerts_sender || es.from_email || 'alerts@srinathi.in', desc: 'Lockouts, failed webhooks & system incidents' }
+    ];
+    return `
+        <div class="bento-grid">
+            <div class="bento-card col-span-7">
+                <div class="bento-card-header">
+                    <div>
+                        <h3>Microsoft 365 Shared Mailboxes (&ldquo;Send As&rdquo;)</h3>
+                        <div class="bento-card-subtitle">Route outbound system email through dedicated identity aliases</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceConfigDrawer('smtp_email')">
+                        ${icons.settings || icons.refresh} SMTP Settings
+                    </button>
+                </div>
+                <div class="bento-card-body">
+                    ${routes.map(r => `
+                        <div class="property-row" style="padding: 12px 0;">
+                            <div style="min-width:0;">
+                                <div class="property-label">${escapeHTML(r.label)}</div>
+                                <div class="property-desc">${escapeHTML(r.desc)} · <code class="code-mono">${escapeHTML(r.email)}</code></div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.selectEmailTestRoute('${r.key}')">
+                                Send Test
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+            <div class="bento-card col-span-5">
+                <div class="bento-card-header">
+                    <div>
+                        <h3>Live Route Tester</h3>
+                        <div class="bento-card-subtitle">Dispatch a real verification email to confirm Send-As permissions</div>
+                    </div>
+                </div>
+                <div class="bento-card-body">
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label class="form-label">Mailbox Route</label>
+                        <select id="int-email-test-route" class="form-select" onchange="window.setEmailTestField('route', this.value)">
+                            ${routes.map(r => `<option value="${r.key}" ${st.emailTestMailbox === r.key ? 'selected' : ''}>${escapeHTML(r.label)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 14px;">
+                        <label class="form-label">Recipient Email</label>
+                        <input id="int-email-test-to" type="email" class="form-input" placeholder="admin@srinathi.in" value="${escapeHTML(st.emailTestTo || '')}" oninput="window.setEmailTestField('to', this.value)">
+                    </div>
+                    <button type="button" class="btn btn-primary" style="width:100%;" onclick="window.dispatchEmailTest()">
+                        ${icons.mail} Send Verification Email
+                    </button>
+                    ${st.emailTestResult ? `
+                        <div class="int-probe-banner ${st.emailTestResult.ok ? 'ok' : 'err'}" style="margin-top: 12px;">
+                            ${escapeHTML(st.emailTestResult.message)}
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        </div>
+    `;
+};
+
+const renderWebhookStudioSubTab = (st, icons) => {
+    const rules = st.webhookRules || [];
+    return `
+        <div class="bento-card">
+            <div class="bento-card-header" style="flex-wrap:wrap;">
+                <div>
+                    <h3>Outbound Webhook Rules</h3>
+                    <div class="bento-card-subtitle">SSRF-guarded HTTP event subscriptions with encrypted HMAC-SHA256 signing</div>
+                </div>
+                <button type="button" class="btn btn-primary" onclick="window.openWebhookRuleModal(null)">
+                    + New Webhook Rule
+                </button>
+            </div>
+            <div class="bento-card-body" style="padding:0;">
+                ${!rules.length ? `
+                    <div style="padding:24px;">
+                        ${renderEmptyState('No webhook rules configured', 'Create your first outbound event rule to push real-time notifications.', `<button type="button" class="btn btn-primary" onclick="window.openWebhookRuleModal(null)">+ New Webhook Rule</button>`)}
+                    </div>
+                ` : `
+                    <div style="overflow-x:auto;">
+                        <table class="corp-table">
+                            <thead>
+                                <tr>
+                                    <th>Rule / Event</th>
+                                    <th>Method &amp; Endpoint</th>
+                                    <th>Security</th>
+                                    <th>Last Delivery</th>
+                                    <th>Status</th>
+                                    <th style="text-align:right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rules.map(r => {
+                                    const safeId = escapeHTML(r.id);
+                                    const sc = r.last_status_code;
+                                    const scBadge = sc
+                                        ? `<span class="int-http-badge ${sc >= 200 && sc < 300 ? 'ok' : (sc >= 400 && sc < 500 ? 'warn' : 'err')}">${sc}</span>`
+                                        : `<span style="color:var(--text-muted); font-size:12px;">-</span>`;
+                                    return `
+                                        <tr>
+                                            <td>
+                                                <div style="font-weight:600; color:var(--text-primary);">${escapeHTML(r.name)}</div>
+                                                <span class="portal-badge portal-badge-blue" style="margin-top:3px; font-size:10.5px;">${escapeHTML(r.event_type)}</span>
+                                            </td>
+                                            <td>
+                                                <div style="display:flex; align-items:center; gap:6px;">
+                                                    <span class="int-method-badge">${escapeHTML(r.http_method || 'POST')}</span>
+                                                    <code class="code-mono" style="font-size:11.5px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHTML(r.endpoint_url)}">${escapeHTML(r.endpoint_url)}</code>
+                                                </div>
+                                                <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">Timeout ${r.timeout_seconds || 10}s · ${r.retry_count ?? 3} retries</div>
+                                            </td>
+                                            <td>
+                                                ${r.has_signing_secret
+                                                    ? `<span class="int-vault-chip ok">${icons.lock} HMAC Signed</span>`
+                                                    : `<span class="int-vault-chip">Unsigned</span>`}
+                                            </td>
+                                            <td class="tabular-nums" style="font-size:12px; white-space:nowrap;">
+                                                ${scBadge}
+                                                <span style="color:var(--text-muted); margin-left:6px;">${r.last_triggered_at ? escapeHTML(formatRelative(r.last_triggered_at)) : 'Never'}</span>
+                                            </td>
+                                            <td>
+                                                <label class="int-switch">
+                                                    <input type="checkbox" ${r.is_active ? 'checked' : ''} onchange="window.toggleWebhookRuleActive('${safeId}', this.checked)">
+                                                    <span class="int-switch-slider"></span>
+                                                </label>
+                                            </td>
+                                            <td style="text-align:right; white-space:nowrap;">
+                                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.testWebhookRuleLive('${safeId}')">Test Live</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left:4px;" onclick="window.rotateWebhookRuleSecret('${safeId}')" title="Rotate HMAC secret">${icons.lock}</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left:4px;" onclick="window.openWebhookRuleModal('${safeId}')">Edit</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left:4px; color:var(--danger); border-color:var(--danger-border);" onclick="window.deleteWebhookRuleConfirm('${safeId}', '${escapeHTML(String(r.name).replace(/'/g, "\\'"))}')">Delete</button>
+                                            </td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+            </div>
+        </div>
+    `;
+};
+
+const renderDeliveryLogsSubTab = (st, icons) => {
+    const logs = st.webhookLogs || [];
+    const q = (st.logSearch || '').trim().toLowerCase();
+    const filtered = logs.filter(l => {
+        const code = Number(l.response_status || 0);
+        const isOk = code >= 200 && code < 300;
+        if (st.logStatusFilter === 'success' && !isOk) return false;
+        if (st.logStatusFilter === 'failed' && isOk) return false;
+        if (st.logRuleFilter !== 'all' && String(l.rule_id) !== st.logRuleFilter) return false;
+        if (!q) return true;
+        return [l.id, l.rule_name, l.event_type, l.response_body, String(l.response_status)]
+            .filter(Boolean).join(' ').toLowerCase().includes(q);
+    });
+
+    return `
+        <div class="bento-card">
+            <div class="bento-card-header" style="flex-wrap:wrap;">
+                <div>
+                    <h3>Webhook Delivery Logs &amp; Replay</h3>
+                    <div class="bento-card-subtitle">Inspect HTTP responses, latency, and replay failed deliveries</div>
+                </div>
+                <button type="button" class="btn btn-secondary" onclick="window.replayAllFailedWebhooks()">
+                    ${icons.refresh} Replay Failed (24h)
+                </button>
+            </div>
+            <div style="padding:12px 20px; border-bottom:1px solid var(--border-light); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    ${['all','success','failed'].map(f => `
+                        <button type="button" class="pill-btn ${st.logStatusFilter === f ? 'active' : ''}" onclick="window.setWebhookLogFilter('${f}')">
+                            ${f === 'all' ? 'All' : (f === 'success' ? 'Succeeded' : 'Failed')}
+                        </button>
+                    `).join('')}
+                    <select class="form-select" style="width:auto; padding:4px 10px; font-size:12px;" onchange="window.setWebhookLogRuleFilter(this.value)">
+                        <option value="all">All Rules</option>
+                        ${(st.webhookRules || []).map(r => `<option value="${escapeHTML(r.id)}" ${st.logRuleFilter === r.id ? 'selected' : ''}>${escapeHTML(r.name)}</option>`).join('')}
+                    </select>
+                </div>
+                <input type="text" class="form-input" style="width:220px; padding:5px 10px; font-size:12px;" placeholder="Filter logs..." value="${escapeHTML(st.logSearch)}" oninput="window.setWebhookLogSearch(this.value)">
+            </div>
+            <div class="bento-card-body" style="padding:0;">
+                ${!filtered.length ? `
+                    <div style="padding:24px;">${renderEmptyState('No matching delivery logs', 'Deliveries will appear here when webhook rules trigger or are tested.')}</div>
+                ` : `
+                    <div style="overflow-x:auto;">
+                        <table class="corp-table">
+                            <thead>
+                                <tr>
+                                    <th>HTTP</th>
+                                    <th>Rule / Event</th>
+                                    <th>Latency</th>
+                                    <th>Attempt</th>
+                                    <th>Timestamp</th>
+                                    <th style="text-align:right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${filtered.map(l => {
+                                    const code = Number(l.response_status || 0);
+                                    const cls = code >= 200 && code < 300 ? 'ok' : (code >= 400 && code < 500 ? 'warn' : 'err');
+                                    return `
+                                        <tr>
+                                            <td><span class="int-http-badge ${cls}">${code || 'ERR'}</span></td>
+                                            <td>
+                                                <div style="font-weight:600; color:var(--text-primary);">${escapeHTML(l.rule_name || l.rule_id || '-')}</div>
+                                                <div style="font-size:11px; color:var(--text-muted);">${escapeHTML(l.event_type || '')} · <code class="code-mono">${escapeHTML(l.id)}</code></div>
+                                            </td>
+                                            <td class="tabular-nums" style="font-size:12px;">${l.latency_ms != null ? `${l.latency_ms} ms` : '-'}</td>
+                                            <td class="tabular-nums" style="font-size:12px;">#${l.attempt_number || 1}</td>
+                                            <td class="tabular-nums" style="font-size:12px; color:var(--text-muted); white-space:nowrap;">${escapeHTML(formatDateTime(l.created_at))}</td>
+                                            <td style="text-align:right; white-space:nowrap;">
+                                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectWebhookDelivery('${escapeHTML(l.id)}')">Inspect</button>
+                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left:4px;" onclick="window.replaySingleWebhook('${escapeHTML(l.id)}')">Replay</button>
+                                            </td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+            </div>
+        </div>
+    `;
 };
 
 export const renderIntegrationsTab = () => {
     const icons = getIcons();
-    const db = getDB();
-    const state = getIntegrationState();
-
-    if (!state.loaded && !state.loading) {
+    const st = getState();
+    if (!st.loaded && !st.loading) {
         setTimeout(() => loadIntegrationsData(false), 10);
     }
 
-    const dbIntegrations = (db.api_integrations || [])[0] || {};
-    const cfg = state.integrations || window.integrationsConfig || dbIntegrations || {};
-    const pine = cfg.pine_labs || {};
-    const onedrive = cfg.onedrive || {};
-    const smtpCfg = cfg.smtp_email || {};
-    const upi = cfg.upi_gateway || {};
-    const agg = cfg.swiggy_zomato || {};
+    const total = st.services.length;
+    const healthy = st.services.filter(s => s.last_test_status === 'HEALTHY').length;
+    const ws = st.webhookSummary || {};
+    const failedLogs = Number(ws.failed_24h ?? st.webhookLogs.filter(l => {
+        const c = Number(l.response_status || 0);
+        return c < 200 || c >= 300;
+    }).length);
 
-    const localSettings = (() => {
-        try {
-            return JSON.parse(localStorage.getItem('sri_nathi_settings') || '{}');
-        } catch (_) {
-            return {};
-        }
-    })();
-    const razorpay = cfg.razorpay || localSettings?.payment_terminals?.razorpay || {};
-
-    const mail = resolveMailRoutes(state.emailSettings || {}, smtpCfg);
-    const configuredRoutesCount = mail.routes.filter(r => r.isConfigured).length;
-    const activeRulesCount = state.webhookRules.filter(r => r.is_active !== false).length;
-    const failedLogsCount = state.webhookLogs.filter(l => {
-        const s = Number(l.response_status);
-        return !s || s < 200 || s >= 300;
-    }).length;
+    let bodyHTML = '';
+    if (st.subTab === 'email') bodyHTML = renderEmailRoutingSubTab(st, icons);
+    else if (st.subTab === 'webhooks') bodyHTML = renderWebhookStudioSubTab(st, icons);
+    else if (st.subTab === 'logs') bodyHTML = renderDeliveryLogsSubTab(st, icons);
+    else bodyHTML = renderServicesGrid(st, icons);
 
     return `
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Connected Services &amp; Gateways</h1>
-                    <p>Manage Microsoft 365 Shared Mailbox routing, outbound event webhooks, payment terminals, and cloud archive storage.</p>
+                    <p>Encrypted PostgreSQL credential vault, live service health probes, M365 mail routing, and Webhook Studio.</p>
                 </div>
                 <div class="page-header-actions">
-                    <button type="button" class="btn btn-secondary" onclick="window.refreshIntegrationsData()">
-                        ${icons.refresh} ${state.loading ? 'Syncing...' : 'Refresh Live State'}
+                    <button type="button" class="btn btn-secondary" onclick="window.exportRedactedIntegrations()" title="Download config without secrets">
+                        ${icons.download} Export Redacted
                     </button>
-                    <button type="button" class="btn btn-primary" onclick="window.saveIntegrations()">
-                        ${icons.check} Save Gateway Configs
+                    <button type="button" class="btn btn-secondary" onclick="window.refreshIntegrationsData()">
+                        ${icons.refresh} Refresh
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="window.testAllServicesSweep()" ${st.testingAll ? 'disabled' : ''}>
+                        ${icons.activity} ${st.testingAll ? 'Probing All…' : 'Test All Services'}
                     </button>
                 </div>
             </div>
 
-            <!-- Executive Telemetry Summary Strip -->
+            <!-- 4-Card Health KPI Strip -->
             <div class="kpi-stamp-strip">
-                <div class="kpi-stamp-card">
+                <div class="kpi-stamp-card" style="cursor:pointer;" onclick="window.setIntSubTab('services')">
+                    <div class="kpi-stamp-icon" style="${healthy === total && total > 0 ? 'background:var(--success-bg); color:var(--success); border-color:var(--success-border);' : ''}">${icons.integrations}</div>
+                    <div class="kpi-stamp-meta">
+                        <div class="kpi-stamp-val tabular-nums">${healthy} / ${total || 6}</div>
+                        <div class="kpi-stamp-label">Services Healthy (Vault Encrypted)</div>
+                    </div>
+                </div>
+                <div class="kpi-stamp-card" style="cursor:pointer;" onclick="window.setIntSubTab('email')">
                     <div class="kpi-stamp-icon">${icons.mail}</div>
                     <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val">${configuredRoutesCount} / ${mail.routes.length}</div>
-                        <div class="kpi-stamp-label">M365 Send-As Routes Ready</div>
+                        <div class="kpi-stamp-val">4 Routes</div>
+                        <div class="kpi-stamp-label">M365 Shared Mailboxes</div>
                     </div>
                 </div>
-                <div class="kpi-stamp-card">
+                <div class="kpi-stamp-card" style="cursor:pointer;" onclick="window.setIntSubTab('webhooks')">
                     <div class="kpi-stamp-icon">${icons.webhook}</div>
                     <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val">${activeRulesCount} Active</div>
-                        <div class="kpi-stamp-label">Webhook Event Rules</div>
+                        <div class="kpi-stamp-val tabular-nums">${ws.success_rate_24h ?? 100}%</div>
+                        <div class="kpi-stamp-label">Webhook Success (${ws.total_24h || 0} in 24h)</div>
                     </div>
                 </div>
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon">${icons.activity}</div>
+                <div class="kpi-stamp-card" style="cursor:pointer;" onclick="window.setIntSubTab('logs'); window.setWebhookLogFilter('failed');">
+                    <div class="kpi-stamp-icon" style="${failedLogs > 0 ? 'background:var(--danger-bg); color:var(--danger); border-color:var(--danger-border);' : ''}">${icons.activity}</div>
                     <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val" style="color: ${failedLogsCount > 0 ? 'var(--danger)' : 'var(--success)'};">
-                            ${failedLogsCount} Failed
-                        </div>
-                        <div class="kpi-stamp-label">Webhook Deliveries (${state.webhookLogs.length} Logged)</div>
-                    </div>
-                </div>
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon">${icons.creditCard}</div>
-                    <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val">${pine.merchant_id || cfg.pineLabsMerchantId ? 'Linked' : 'Unbound'}</div>
-                        <div class="kpi-stamp-label">POS &amp; Payment Gateways</div>
+                        <div class="kpi-stamp-val tabular-nums" style="color:${failedLogs > 0 ? 'var(--danger)' : 'var(--text-primary)'};">${failedLogs} Failed</div>
+                        <div class="kpi-stamp-label">Delivery Failures (24h)</div>
                     </div>
                 </div>
             </div>
 
-            <div class="bento-grid">
-                <!-- 1. Microsoft 365 Shared Mailboxes ("Send As") Routing Panel -->
-                <div class="bento-card col-span-12">
-                    <div class="bento-card-header" style="flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.mail}</span>
-                            <div>
-                                <h3>Microsoft 365 Shared Mailboxes (&ldquo;Send As&rdquo;) Routing</h3>
-                                <div class="bento-card-subtitle">
-                                    Context-aware SMTP dispatch via <code class="code-mono">${escapeHTML(mail.smtpHost)}:${escapeHTML(mail.smtpPort)}</code> with Shared Mailbox delegation.
-                                </div>
-                            </div>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <span class="status-badge ${mail.baseAuthReady ? 'badge-active' : 'badge-warning'}">
-                                ${mail.baseAuthReady ? `${icons.check} SMTP Auth Configured` : 'SMTP Auth Missing'}
-                            </span>
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.testIntegrationPing('smtp')">
-                                ${icons.activity} Probe SMTP Port
-                            </button>
-                            <button type="button" class="btn btn-sm btn-primary" onclick="window.saveEmailRoutingSettings()">
-                                ${icons.check} Save Email Settings
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="bento-card-body">
-                        <div class="bento-grid" style="margin-bottom: 0; align-items: start;">
-                            <!-- Left: 4 Active Mail Routes -->
-                            <div class="col-span-7" style="display: flex; flex-direction: column; gap: 10px;">
-                                <div style="font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); margin-bottom: 2px;">
-                                    Active Context Mailboxes (${mail.routes.length} Routes)
-                                </div>
-                                ${mail.routes.map(route => `
-                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); flex-wrap: wrap;">
-                                        <div style="min-width: 0; flex: 1;">
-                                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                                <span class="status-badge" style="background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border); font-family: monospace; font-size: 11px;">
-                                                    ${escapeHTML(route.key)}
-                                                </span>
-                                                <strong style="font-size: 13.5px; color: var(--text-primary);">${escapeHTML(route.label)}</strong>
-                                            </div>
-                                            <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                                                ${escapeHTML(route.purpose)}
-                                            </div>
-                                            <div style="font-size: 12px; color: var(--text-secondary); margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                                <span>From: <code class="code-mono" style="color: var(--text-primary); font-weight: 600;">${escapeHTML(route.fromEmail)}</code></span>
-                                                <span style="color: var(--border-strong);">•</span>
-                                                <span style="font-family: monospace; font-size: 11px; color: var(--text-muted);">${escapeHTML(route.envVar)}</span>
-                                            </div>
-                                        </div>
-                                        <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                                            <span class="status-badge ${route.isConfigured ? 'badge-active' : 'badge-warning'}">
-                                                ${route.isConfigured ? 'Configured' : 'Missing'}
-                                            </span>
-                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.prefillTestEmailRoute('${escapeHTML(route.key)}')" title="Select route for test email">
-                                                Test
-                                            </button>
-                                        </div>
-                                    </div>
-                                `).join('')}
-                            </div>
-
-                            <!-- Right: SMTP Credentials + Inline Send Test Email -->
-                            <div class="col-span-5" style="display: flex; flex-direction: column; gap: 16px;">
-                                <div style="padding: 16px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border);">
-                                    <div style="font-size: 12.5px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px;">
-                                        M365 SMTP Relay Credentials
-                                    </div>
-                                    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-bottom: 10px;">
-                                        <div class="form-group">
-                                            <label class="form-label">SMTP Host</label>
-                                            <input type="text" id="email-smtp-host" class="form-input" value="${escapeHTML(mail.smtpHost)}" placeholder="smtp.office365.com">
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label">Port</label>
-                                            <input type="number" id="email-smtp-port" class="form-input" value="${escapeHTML(mail.smtpPort)}" placeholder="587">
-                                        </div>
-                                    </div>
-                                    <div class="form-group" style="margin-bottom: 10px;">
-                                        <label class="form-label">Auth Login Account (SMTP_USER)</label>
-                                        <input type="email" id="email-smtp-user" class="form-input" value="${escapeHTML(mail.smtpUser)}" placeholder="info@srinathi.in">
-                                    </div>
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                                        <div class="form-group">
-                                            <label class="form-label">Primary From Address</label>
-                                            <input type="email" id="email-from-addr" class="form-input" value="${escapeHTML(mail.fromEmail)}" placeholder="info@srinathi.in">
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label">App Password / Secret</label>
-                                            <input type="password" id="email-smtp-pass" class="form-input" value="${escapeHTML(mail.smtpPass)}" placeholder="${mail.smtpPassConfigured ? '•••••••• (Configured)' : 'Enter M365 app password'}">
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Inline Send Test Email Form -->
-                                <div style="padding: 16px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--gold-border);">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-                                        <strong style="font-size: 13px; color: var(--text-primary);">Send Test Email</strong>
-                                        <span style="font-size: 11px; color: var(--text-muted);">POST /email-settings/test</span>
-                                    </div>
-                                    <div style="display: flex; flex-direction: column; gap: 10px;">
-                                        <div class="form-group">
-                                            <label class="form-label">Recipient Email (to_email)</label>
-                                            <input type="email" id="email-test-to" class="form-input" placeholder="admin@srinathi.in">
-                                        </div>
-                                        <div style="display: flex; gap: 10px; align-items: flex-end;">
-                                            <div class="form-group" style="flex: 1;">
-                                                <label class="form-label">Mailbox Route</label>
-                                                <select id="email-test-route" class="form-select">
-                                                    <option value="default">default (OTP &amp; Console Auth)</option>
-                                                    <option value="reports">reports (Daily EOD Summary)</option>
-                                                    <option value="transactions">transactions (Catering &amp; Receipts)</option>
-                                                    <option value="alerts">alerts (Warnings &amp; EOD Alerts)</option>
-                                                </select>
-                                            </div>
-                                            <button type="button" class="btn btn-gold" onclick="window.sendTestEmailRoute()">
-                                                ${icons.mail} Send Test Email
-                                            </button>
-                                        </div>
-                                        ${state.lastTestEmail ? `
-                                            <div style="font-size: 12px; padding: 8px 10px; border-radius: 6px; background: ${state.lastTestEmail.ok ? 'var(--success-bg)' : 'var(--danger-bg)'}; color: ${state.lastTestEmail.ok ? 'var(--success-text)' : 'var(--danger-text)'}; border: 1px solid ${state.lastTestEmail.ok ? 'var(--success-border)' : 'var(--danger-border)'};">
-                                                ${escapeHTML(state.lastTestEmail.message)} (${escapeHTML(state.lastTestEmail.route)} &rarr; ${escapeHTML(state.lastTestEmail.to)})
-                                            </div>
-                                        ` : ''}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 2. Webhook Rules Panel -->
-                <div class="bento-card col-span-6">
-                    <div class="bento-card-header">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.webhook}</span>
-                            <div>
-                                <h3>Outbound Webhook Rules</h3>
-                                <div class="bento-card-subtitle">Event-driven HTTP callbacks with live test triggers</div>
-                            </div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-primary" onclick="window.toggleNewWebhookRuleForm()">
-                            ${icons.plus} ${state.showNewRuleForm ? 'Cancel' : 'New Rule'}
-                        </button>
-                    </div>
-
-                    ${state.showNewRuleForm ? `
-                        <div style="padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--bg-surface-secondary);">
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
-                                <div class="form-group">
-                                    <label class="form-label">Rule Name *</label>
-                                    <input type="text" id="wh-new-name" class="form-input" placeholder="e.g. EOD Slack Alert">
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label">Event Type *</label>
-                                    <select id="wh-new-event" class="form-select">
-                                        <option value="INVOICE_CREATED">INVOICE_CREATED</option>
-                                        <option value="CATERING_BOOKED">CATERING_BOOKED</option>
-                                        <option value="EOD_CLOSED">EOD_CLOSED</option>
-                                        <option value="LOW_STOCK_ALERT">LOW_STOCK_ALERT</option>
-                                        <option value="SECURITY_ALERT">SECURITY_ALERT</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div style="display: grid; grid-template-columns: 100px 1fr auto; gap: 10px; align-items: flex-end;">
-                                <div class="form-group">
-                                    <label class="form-label">Method</label>
-                                    <select id="wh-new-method" class="form-select">
-                                        <option value="POST">POST</option>
-                                        <option value="PUT">PUT</option>
-                                    </select>
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label">Endpoint URL *</label>
-                                    <input type="url" id="wh-new-url" class="form-input" placeholder="https://hooks.example.com/sri-nathi">
-                                </div>
-                                <button type="button" class="btn btn-primary" onclick="window.createWebhookRule()">
-                                    ${icons.check} Create
-                                </button>
-                            </div>
-                        </div>
-                    ` : ''}
-
-                    <div style="overflow-x: auto; flex: 1;">
-                        ${state.rulesError ? `
-                            <div style="padding: 28px 20px; text-align: center; color: var(--text-muted); font-size: 13px;">
-                                ${escapeHTML(state.rulesError)}
-                            </div>
-                        ` : state.webhookRules.length === 0 ? `
-                            <div style="padding: 18px;">
-                                ${renderEmptyState(
-                                    'No webhook rules configured',
-                                    'Create an event rule to dispatch signed JSON payloads to external ERPs or alert channels.',
-                                    `<button type="button" class="btn btn-sm btn-primary" onclick="window.toggleNewWebhookRuleForm(true)">${icons.plus} Add Webhook Rule</button>`
-                                )}
-                            </div>
-                        ` : `
-                            <table class="corp-table">
-                                <thead>
-                                    <tr>
-                                        <th>Rule &amp; Event</th>
-                                        <th>Endpoint</th>
-                                        <th>Active</th>
-                                        <th style="text-align: right;">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${state.webhookRules.map(rule => {
-                                        const isActive = rule.is_active !== false;
-                                        return `
-                                            <tr>
-                                                <td>
-                                                    <div style="font-weight: 600; color: var(--text-primary);">${escapeHTML(rule.name || 'Unnamed Rule')}</div>
-                                                    <div style="font-family: monospace; font-size: 11px; color: var(--accent); margin-top: 2px;">
-                                                        ${escapeHTML(rule.http_method || 'POST')} · ${escapeHTML(rule.event_type || '-')}
-                                                    </div>
-                                                </td>
-                                                <td style="max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; font-size: 11.5px; color: var(--text-muted);" title="${escapeHTML(rule.endpoint_url || '')}">
-                                                    ${escapeHTML(rule.endpoint_url || '-')}
-                                                </td>
-                                                <td>
-                                                    <label class="toggle-switch" title="Toggle webhook rule active state">
-                                                        <input type="checkbox" ${isActive ? 'checked' : ''} onchange="window.toggleWebhookRule('${escapeHTML(rule.id)}', this.checked)">
-                                                        <span class="toggle-slider"></span>
-                                                    </label>
-                                                </td>
-                                                <td style="text-align: right; white-space: nowrap;">
-                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectWebhookRule('${escapeHTML(rule.id)}')" title="Inspect rule schema">
-                                                        Inspect
-                                                    </button>
-                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.testWebhookRule('${escapeHTML(rule.id)}')" title="Send test payload">
-                                                        Test
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        `;
-                                    }).join('')}
-                                </tbody>
-                            </table>
-                        `}
-                    </div>
-                </div>
-
-                <!-- 3. Webhook Delivery Logs & Replay Panel -->
-                <div class="bento-card col-span-6">
-                    <div class="bento-card-header">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.activity}</span>
-                            <div>
-                                <h3>Delivery Logs &amp; Replay</h3>
-                                <div class="bento-card-subtitle">Inspect outbound payloads and replay failed deliveries</div>
-                            </div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.refreshIntegrationsData()">
-                            ${icons.refresh} Reload Logs
-                        </button>
-                    </div>
-
-                    <div style="overflow-x: auto; flex: 1; max-height: 360px; overflow-y: auto;">
-                        ${state.logsError ? `
-                            <div style="padding: 28px 20px; text-align: center; color: var(--text-muted); font-size: 13px;">
-                                ${escapeHTML(state.logsError)}
-                            </div>
-                        ` : state.webhookLogs.length === 0 ? `
-                            <div style="padding: 18px;">
-                                ${renderEmptyState(
-                                    'No webhook deliveries recorded',
-                                    'Triggered webhook executions and HTTP delivery status codes will appear here.'
-                                )}
-                            </div>
-                        ` : `
-                            <table class="corp-table">
-                                <thead>
-                                    <tr>
-                                        <th>Timestamp</th>
-                                        <th>Rule ID</th>
-                                        <th>HTTP Status</th>
-                                        <th style="text-align: right;">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${state.webhookLogs.map(log => {
-                                        const code = Number(log.response_status);
-                                        const isSuccess = code >= 200 && code < 300;
-                                        return `
-                                            <tr>
-                                                <td style="font-size: 12px; color: var(--text-muted); white-space: nowrap;">
-                                                    ${escapeHTML(formatDateTime(log.created_at))}
-                                                </td>
-                                                <td style="font-family: monospace; font-size: 12px; color: var(--text-primary);">
-                                                    ${escapeHTML(log.rule_id || '-')}
-                                                </td>
-                                                <td>
-                                                    <span class="status-badge ${isSuccess ? 'badge-active' : 'badge-danger'}">
-                                                        ${code ? `HTTP ${escapeHTML(code)}` : 'FAILED'}
-                                                    </span>
-                                                </td>
-                                                <td style="text-align: right; white-space: nowrap;">
-                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectWebhookLog('${escapeHTML(log.id)}')">
-                                                        Payload
-                                                    </button>
-                                                    <button type="button" class="btn btn-sm ${isSuccess ? 'btn-secondary' : 'btn-gold'}" onclick="window.replayWebhookLog('${escapeHTML(log.id)}')">
-                                                        Replay
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        `;
-                                    }).join('')}
-                                </tbody>
-                            </table>
-                        `}
-                    </div>
-                </div>
-
-                <!-- 4. Pine Labs Cloud POS Card -->
-                <div class="bento-card col-span-4">
-                    <div class="bento-card-header">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.creditCard}</span>
-                            <div>
-                                <h3>Pine Labs Cloud POS</h3>
-                                <div class="bento-card-subtitle">In-store EDC card &amp; UPI terminal bridge</div>
-                            </div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.testIntegrationPing('pine-labs')">
-                            Verify
-                        </button>
-                    </div>
-                    <div class="bento-card-body" style="display: flex; flex-direction: column; gap: 12px;">
-                        <div class="form-group">
-                            <label class="form-label">Merchant Identifier (MID)</label>
-                            <input type="text" id="int-pine-mid" class="form-input code-mono" value="${escapeHTML(pine.merchant_id || cfg.pineLabsMerchantId || '')}" placeholder="MERCHANT_ID">
-                        </div>
-                        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px;">
-                            <div class="form-group">
-                                <label class="form-label">Terminal IP</label>
-                                <input type="text" id="int-pine-ip" class="form-input code-mono" value="${escapeHTML(pine.terminal_ip || '')}" placeholder="192.168.1.150">
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label">Port</label>
-                                <input type="number" id="int-pine-port" class="form-input" value="${escapeHTML(pine.terminal_port || '8080')}" placeholder="8080">
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Production API Secret Key</label>
-                            <input type="password" id="int-pine-key" class="form-input" value="${escapeHTML(pine.api_key || cfg.pineLabsApiKey || '')}" placeholder="PL_LIVE_****************">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 5. Microsoft OneDrive Cloud Archive Card -->
-                <div class="bento-card col-span-4">
-                    <div class="bento-card-header">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.cloud}</span>
-                            <div>
-                                <h3>Microsoft OneDrive Archive</h3>
-                                <div class="bento-card-subtitle">Encrypted DB backups &amp; invoice PDF vault</div>
-                            </div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.testIntegrationPing('onedrive')">
-                            Verify
-                        </button>
-                    </div>
-                    <div class="bento-card-body" style="display: flex; flex-direction: column; gap: 12px;">
-                        <div class="form-group">
-                            <label class="form-label">Application (Client) ID</label>
-                            <input type="text" id="int-onedrive-client" class="form-input code-mono" value="${escapeHTML(onedrive.client_id || cfg.oneDriveClientId || '')}" placeholder="Azure App Client ID">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Tenant ID / Directory Scope</label>
-                            <input type="text" id="int-onedrive-tenant" class="form-input code-mono" value="${escapeHTML(onedrive.tenant_id || cfg.oneDriveTenantId || 'common')}" placeholder="common">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Archive Folder Path</label>
-                            <input type="text" id="int-onedrive-folder" class="form-input code-mono" value="${escapeHTML(onedrive.backup_folder || '/SriNathi_Backups/Production')}" placeholder="/SriNathi_Backups/Production">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 6. Razorpay Online Payment Gateway Card -->
-                <div class="bento-card col-span-4">
-                    <div class="bento-card-header">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.dollar}</span>
-                            <div>
-                                <h3>Razorpay &amp; UPI Gateway</h3>
-                                <div class="bento-card-subtitle">Payment links &amp; VPA settlement routing</div>
-                            </div>
-                        </div>
-                        <label class="toggle-switch" title="Enable Razorpay gateway">
-                            <input type="checkbox" id="int-rzp-active" ${razorpay.active ? 'checked' : ''}>
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="bento-card-body" style="display: flex; flex-direction: column; gap: 12px;">
-                        <div class="form-group">
-                            <label class="form-label">Razorpay Key ID</label>
-                            <input type="text" id="int-rzp-key" class="form-input code-mono" value="${escapeHTML(razorpay.keyId || razorpay.key_id || '')}" placeholder="rzp_live_****************">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Razorpay Key Secret</label>
-                            <input type="password" id="int-rzp-secret" class="form-input" value="${escapeHTML(razorpay.keySecret || razorpay.key_secret || '')}" placeholder="****************">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Merchant UPI VPA</label>
-                            <input type="text" id="int-upi-vpa" class="form-input code-mono" value="${escapeHTML(upi.vpa_id || '')}" placeholder="srinathi@icici">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 7. Online Delivery Partner Webhooks -->
-                <div class="bento-card col-span-12">
-                    <div class="bento-card-header">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="color: var(--accent); display: inline-flex;">${icons.truck}</span>
-                            <div>
-                                <h3>Online Delivery Partner Webhooks</h3>
-                                <div class="bento-card-subtitle">Inbound Kitchen Display System (KDS) order ingestion signing secrets</div>
-                            </div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.testIntegrationPing('swiggy_zomato')">
-                            Verify Aggregators
-                        </button>
-                    </div>
-                    <div class="bento-card-body">
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
-                            <div class="form-group">
-                                <label class="form-label">Swiggy Restaurant ID</label>
-                                <input type="text" id="int-swiggy-rid" class="form-input code-mono" value="${escapeHTML(agg.swiggy_restaurant_id || '')}" placeholder="SW-KAR-8921">
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label">Swiggy Webhook Signing Secret</label>
-                                <input type="password" id="int-swiggy-secret" class="form-input" value="${escapeHTML(cfg.swiggyWebhookSecret || agg.swiggy_secret || '')}" placeholder="whsec_****************">
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label">Zomato Restaurant ID</label>
-                                <input type="text" id="int-zomato-rid" class="form-input code-mono" value="${escapeHTML(agg.zomato_restaurant_id || '')}" placeholder="ZO-KAR-4412">
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label">Zomato Webhook Signing Secret</label>
-                                <input type="password" id="int-zomato-secret" class="form-input" value="${escapeHTML(cfg.zomatoWebhookSecret || agg.zomato_secret || '')}" placeholder="whsec_****************">
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <!-- 4-Tab Segmented Workspace Switcher -->
+            <div class="int-subtab-bar" role="tablist">
+                <button type="button" class="int-subtab-btn ${st.subTab === 'services' ? 'active' : ''}" onclick="window.setIntSubTab('services')">
+                    ${icons.integrations} Gateways &amp; Services
+                </button>
+                <button type="button" class="int-subtab-btn ${st.subTab === 'email' ? 'active' : ''}" onclick="window.setIntSubTab('email')">
+                    ${icons.mail} Email Routing (M365)
+                </button>
+                <button type="button" class="int-subtab-btn ${st.subTab === 'webhooks' ? 'active' : ''}" onclick="window.setIntSubTab('webhooks')">
+                    ${icons.webhook} Webhook Studio <span class="tabular-nums" style="opacity:0.7;">(${st.webhookRules.length})</span>
+                </button>
+                <button type="button" class="int-subtab-btn ${st.subTab === 'logs' ? 'active' : ''}" onclick="window.setIntSubTab('logs')">
+                    ${icons.activity} Delivery Logs <span class="tabular-nums" style="opacity:0.7;">(${st.webhookLogs.length})</span>
+                </button>
             </div>
+
+            ${bodyHTML}
         </div>
     `;
 };
 
 // ==========================================
-// CONTROLLERS
+// INTERACTION HANDLERS
 // ==========================================
-window.prefillTestEmailRoute = (routeKey) => {
-    const sel = document.getElementById('email-test-route');
-    if (sel) sel.value = routeKey;
-    const inp = document.getElementById('email-test-to');
-    if (inp) inp.focus();
+window.setIntSubTab = (tab) => { getState().subTab = tab; rerender(); };
+window.setIntCategoryFilter = (cat) => { getState().categoryFilter = cat; rerender(); };
+window.setIntSearchQuery = (q) => { getState().searchQuery = q; rerender(); };
+window.setWebhookLogFilter = (f) => { getState().logStatusFilter = f; rerender(); };
+window.setWebhookLogRuleFilter = (r) => { getState().logRuleFilter = r; rerender(); };
+window.setWebhookLogSearch = (q) => { getState().logSearch = q; rerender(); };
+window.selectEmailTestRoute = (key) => { getState().emailTestMailbox = key; rerender(); };
+window.setEmailTestField = (field, val) => {
+    const st = getState();
+    if (field === 'route') st.emailTestMailbox = val;
+    if (field === 'to') st.emailTestTo = val;
 };
 
-window.saveEmailRoutingSettings = async () => {
-    const smtp_host = (document.getElementById('email-smtp-host')?.value || '').trim();
-    const smtp_port = parseInt(document.getElementById('email-smtp-port')?.value || '587', 10) || 587;
-    const smtp_user = (document.getElementById('email-smtp-user')?.value || '').trim();
-    const from_email = (document.getElementById('email-from-addr')?.value || '').trim() || smtp_user;
-    const smtp_pass = (document.getElementById('email-smtp-pass')?.value || '').trim();
-
-    if (!smtp_host || !smtp_user) {
-        showToast('SMTP host and auth user are required', 'error');
-        return;
-    }
-
-    const payload = {
-        smtp_host,
-        smtp_port,
-        smtp_user,
-        smtp_pass: smtp_pass || '__KEEP_EXISTING__',
-        from_email
-    };
-
-    showLoading('Saving Microsoft 365 email routing settings...');
+window.copyTextFeedback = async (text, label = 'Copied') => {
     try {
-        const res = await apiCall('/api/business/email-settings', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok && data?.status === 'success') {
-            const state = getIntegrationState();
-            state.emailSettings = data.data?.settings || payload;
-            showSuccessOverlay('Email routing settings saved');
-            if (window.renderTabContentDOM) window.renderTabContentDOM();
-        } else {
-            showToast(data?.detail || 'Failed to save email settings', 'error');
-        }
+        await navigator.clipboard.writeText(text);
+        showToast(`${label} to clipboard`, 'success');
     } catch (_) {
-        showToast('Communication error saving email settings', 'error');
+        showToast(text, 'info');
+    }
+};
+
+window.toggleServiceEnabled = async (serviceKey, enabled) => {
+    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: Boolean(enabled) })
+    }).then(parseEnvelope);
+    if (!res.ok) {
+        showToast(res.message || 'Failed to update toggle', 'error');
+    } else {
+        const svc = getState().services.find(s => s.service_key === serviceKey);
+        if (svc && res.data) Object.assign(svc, res.data);
+        showToast(`${SERVICE_META[serviceKey]?.short || serviceKey} ${enabled ? 'enabled' : 'disabled'}`, 'success');
+    }
+    rerender();
+};
+
+window.testSingleService = async (serviceKey) => {
+    const st = getState();
+    st.testingMap[serviceKey] = true;
+    rerender();
+    try {
+        const res = await apiCall(`/api/business/integrations/test/${encodeURIComponent(serviceKey)}`, { method: 'POST' }).then(parseEnvelope);
+        const d = res.data || {};
+        const svc = st.services.find(s => s.service_key === serviceKey);
+        if (svc) {
+            svc.last_test_status = d.status || (res.ok ? 'HEALTHY' : 'FAILED');
+            svc.last_test_latency_ms = d.latency_ms ?? null;
+            svc.last_test_message = d.message || res.message;
+            svc.last_tested_at = new Date().toISOString();
+        }
+        st.drawerProbeResult = { service_key: serviceKey, status: d.status || (res.ok ? 'HEALTHY' : 'FAILED'), message: d.message || res.message, latency_ms: d.latency_ms };
+        showToast(d.message || res.message || 'Probe completed', d.status === 'HEALTHY' ? 'success' : (d.status === 'FAILED' ? 'error' : 'info'));
+        if (st.drawerServiceKey === serviceKey) window.openServiceConfigDrawer(serviceKey);
+    } catch (err) {
+        showToast(err?.message || 'Probe failed', 'error');
+    } finally {
+        delete st.testingMap[serviceKey];
+        rerender();
+    }
+};
+
+window.testAllServicesSweep = async () => {
+    const st = getState();
+    st.testingAll = true;
+    rerender();
+    try {
+        const res = await apiCall('/api/business/integrations/test-all', { method: 'POST' }).then(parseEnvelope);
+        if (res.ok && Array.isArray(res.data?.results)) {
+            res.data.results.forEach(r => {
+                const svc = st.services.find(s => s.service_key === r.service_key);
+                if (svc) {
+                    svc.last_test_status = r.status;
+                    svc.last_test_latency_ms = r.latency_ms;
+                    svc.last_test_message = r.message;
+                    svc.last_tested_at = new Date().toISOString();
+                }
+            });
+            showToast(`Probed ${res.data.results.length} connected services`, 'success');
+        } else {
+            showToast(res.message || 'Sweep failed', 'error');
+        }
+    } finally {
+        st.testingAll = false;
+        rerender();
+    }
+};
+
+window.exportRedactedIntegrations = async () => {
+    const res = await apiCall('/api/business/integrations/export-redacted');
+    if (!res.ok) { showToast('Export failed', 'error'); return; }
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `sri-nathi-integrations-redacted-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('Exported redacted config (no secrets)', 'success');
+};
+
+window.openServiceConfigDrawer = (serviceKey) => {
+    const st = getState();
+    const svc = st.services.find(s => s.service_key === serviceKey);
+    const meta = SERVICE_META[serviceKey];
+    if (!svc || !meta) return;
+    st.drawerServiceKey = serviceKey;
+    const cfg = svc.config || {};
+    const secrets = svc.secrets || {};
+    const probe = st.drawerProbeResult && st.drawerProbeResult.service_key === serviceKey ? st.drawerProbeResult : null;
+
+    const fieldsHTML = meta.fields.map(f => {
+        if (f.type === 'checkbox') {
+            return `
+                <label class="int-check-row">
+                    <input type="checkbox" id="drawer-cfg-${f.key}" ${cfg[f.key] ? 'checked' : ''}>
+                    <span>${escapeHTML(f.label)}</span>
+                </label>
+            `;
+        }
+        return `
+            <div class="form-group" style="margin-bottom:12px;">
+                <label class="form-label">${escapeHTML(f.label)}</label>
+                <input type="${f.type}" id="drawer-cfg-${f.key}" class="form-input ${f.mono ? 'code-mono' : ''}" value="${escapeHTML(cfg[f.key] ?? '')}" placeholder="${escapeHTML(f.placeholder || '')}">
+            </div>
+        `;
+    }).join('');
+
+    const secretsHTML = meta.secretFields.map(sf => {
+        const sState = secrets[sf.key] || { configured: false, masked: '' };
+        return `
+            <div class="form-group" style="margin-bottom:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <label class="form-label" style="margin:0;">${escapeHTML(sf.label)}</label>
+                    ${sState.configured ? `<span class="int-vault-chip ok">Stored ${escapeHTML(sState.masked)}</span>` : `<span class="int-vault-chip">Not set</span>`}
+                </div>
+                <div style="display:flex; gap:6px; margin-top:5px;">
+                    <input type="password" id="drawer-sec-${sf.key}" class="form-input code-mono" placeholder="${sState.configured ? 'Leave blank to keep stored secret' : escapeHTML(sf.placeholder || '')}" autocomplete="new-password">
+                    ${sState.configured ? `<button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger);" onclick="window.clearServiceSecret('${serviceKey}', '${sf.key}')">Clear</button>` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const rzpExtraHTML = (serviceKey === 'razorpay' && st.razorpayWebhookInfo) ? `
+        <div class="int-drawer-section">
+            <div class="int-drawer-section-title">Customer Portal Webhook Setup</div>
+            <div style="display:flex; gap:6px; align-items:center;">
+                <code class="code-mono" style="flex:1; font-size:11.5px; padding:7px 9px; background:var(--bg-surface-secondary); border:1px solid var(--border); border-radius:6px; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(st.razorpayWebhookInfo.callback_url)}</code>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="window.copyTextFeedback('${escapeHTML(st.razorpayWebhookInfo.callback_url)}', 'Callback URL copied')">Copy</button>
+            </div>
+            <ul style="margin:8px 0 0 16px; font-size:11.5px; color:var(--text-muted); line-height:1.55;">
+                ${(st.razorpayWebhookInfo.setup_steps || []).map(x => `<li>${escapeHTML(x)}</li>`).join('')}
+            </ul>
+        </div>
+    ` : '';
+
+    const probeBannerHTML = probe ? `
+        <div class="int-probe-banner ${probe.status === 'HEALTHY' ? 'ok' : (probe.status === 'FAILED' ? 'err' : 'warn')}">
+            <strong>${escapeHTML(probe.status)}${probe.latency_ms != null ? ` (${probe.latency_ms}ms)` : ''}:</strong> ${escapeHTML(probe.message || '')}
+        </div>
+    ` : (svc.last_test_message ? `
+        <div class="int-probe-banner ${svc.last_test_status === 'HEALTHY' ? 'ok' : (svc.last_test_status === 'FAILED' ? 'err' : 'warn')}">
+            <strong>Last Probe (${escapeHTML(svc.last_test_status)}):</strong> ${escapeHTML(svc.last_test_message)}
+        </div>
+    ` : '');
+
+    openSlideDrawer(
+        svc.display_name,
+        `${meta.categoryLabel} · Encrypted PostgreSQL Vault`,
+        `
+            ${probeBannerHTML}
+            <div class="int-drawer-section">
+                <div class="int-drawer-section-title">Connection Settings</div>
+                <label class="int-check-row" style="margin-bottom:12px;">
+                    <input type="checkbox" id="drawer-svc-enabled" ${svc.enabled ? 'checked' : ''}>
+                    <span><strong>Service Enabled</strong></span>
+                </label>
+                ${fieldsHTML}
+            </div>
+            <div class="int-drawer-section">
+                <div class="int-drawer-section-title">Encrypted Secrets (MultiFernet)</div>
+                ${secretsHTML}
+            </div>
+            ${rzpExtraHTML}
+        `,
+        `
+            <button type="button" class="btn btn-secondary" onclick="window.testSingleService('${serviceKey}')">Test Connection</button>
+            <button type="button" class="btn btn-primary" onclick="window.saveServiceConfigDrawer('${serviceKey}')">Save ${escapeHTML(meta.short)}</button>
+        `
+    );
+};
+
+window.saveServiceConfigDrawer = async (serviceKey) => {
+    const meta = SERVICE_META[serviceKey];
+    if (!meta) return;
+    const enabled = Boolean(document.getElementById('drawer-svc-enabled')?.checked);
+    const config = {};
+    meta.fields.forEach(f => {
+        const el = document.getElementById(`drawer-cfg-${f.key}`);
+        if (!el) return;
+        if (f.type === 'checkbox') config[f.key] = Boolean(el.checked);
+        else if (f.type === 'number') config[f.key] = Number(el.value || 0);
+        else config[f.key] = el.value.trim();
+    });
+    const secrets = {};
+    meta.secretFields.forEach(sf => {
+        const el = document.getElementById(`drawer-sec-${sf.key}`);
+        if (el && el.value.trim()) secrets[sf.key] = el.value.trim();
+    });
+
+    showLoading(`Saving ${meta.short}...`);
+    try {
+        const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ enabled, config, secrets })
+        }).then(parseEnvelope);
+        if (!res.ok) {
+            showToast(res.message || 'Save failed', 'error');
+            return;
+        }
+        const st = getState();
+        const idx = st.services.findIndex(s => s.service_key === serviceKey);
+        if (idx >= 0) st.services[idx] = res.data;
+        showToast(`${meta.short} saved securely`, 'success');
+        window.openServiceConfigDrawer(serviceKey);
+        rerender();
     } finally {
         hideLoading();
     }
 };
 
-window.sendTestEmailRoute = async () => {
-    const to_email = (document.getElementById('email-test-to')?.value || '').trim();
-    const route = document.getElementById('email-test-route')?.value || 'default';
-
-    if (!to_email || !to_email.includes('@')) {
-        showToast('Enter a valid recipient email address', 'error');
-        return;
+window.clearServiceSecret = async (serviceKey, secretKey) => {
+    if (!confirm(`Clear stored secret "${secretKey}" for ${serviceKey}?`)) return;
+    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ clear_secrets: [secretKey] })
+    }).then(parseEnvelope);
+    if (res.ok) {
+        const st = getState();
+        const idx = st.services.findIndex(s => s.service_key === serviceKey);
+        if (idx >= 0) st.services[idx] = res.data;
+        showToast(`Cleared ${secretKey}`, 'success');
+        window.openServiceConfigDrawer(serviceKey);
+        rerender();
+    } else {
+        showToast(res.message || 'Failed to clear secret', 'error');
     }
+};
 
-    showLoading(`Dispatching test email via "${route}" mailbox...`);
-    const state = getIntegrationState();
+window.openServiceProbeHistory = async (serviceKey) => {
+    const svc = getState().services.find(s => s.service_key === serviceKey);
+    openSlideDrawer(
+        `${svc?.display_name || serviceKey} — Probe History`,
+        'Last 20 connectivity checks from PostgreSQL',
+        `<div style="padding:28px; text-align:center; color:var(--text-muted);">Loading probe history…</div>`,
+        `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+    );
+    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}/history`).then(parseEnvelope);
+    const rows = Array.isArray(res.data) ? res.data : [];
+    const body = rows.length
+        ? `<div class="timeline-diff">${rows.map(r => `
+            <div class="timeline-diff-item">
+                <span class="timeline-diff-dot" style="background:${r.status === 'HEALTHY' ? 'var(--success)' : (r.status === 'FAILED' ? 'var(--danger)' : 'var(--warning)')};"></span>
+                <div class="timeline-diff-meta">
+                    <strong>${escapeHTML(r.status)}${r.latency_ms != null ? ` · ${r.latency_ms}ms` : ''}</strong>
+                    <span class="tabular-nums">${escapeHTML(formatDateTime(r.created_at))}</span>
+                </div>
+                <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">${escapeHTML(r.message || '-')}</div>
+                <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">By ${escapeHTML(r.tested_by || 'admin')}</div>
+            </div>
+        `).join('')}</div>`
+        : renderEmptyState('No probe history yet', 'Click Test on this service to run a live check.');
+    openSlideDrawer(`${svc?.display_name || serviceKey} — Probe History`, 'Last 20 connectivity checks', body, `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`);
+};
+
+window.dispatchEmailTest = async () => {
+    const st = getState();
+    const to = (document.getElementById('int-email-test-to')?.value || st.emailTestTo || '').trim();
+    const route = document.getElementById('int-email-test-route')?.value || st.emailTestMailbox || 'default';
+    if (!to) { showToast('Enter a recipient email address', 'error'); return; }
+    showLoading('Sending verification email...');
     try {
         const res = await apiCall('/api/business/email-settings/test', {
             method: 'POST',
-            body: JSON.stringify({ to_email, mailbox_type: route, route })
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok && (!data || data.status === 'success' || data.sent === true)) {
-            const msg = data?.message || data?.data?.message || 'Test email dispatched successfully';
-            state.lastTestEmail = { ok: true, message: msg, route, to: to_email, timestamp: Date.now() };
-            showToast(msg, 'success');
-        } else {
-            const msg = data?.detail || data?.message || `Email test failed (HTTP ${res?.status || 'ERR'})`;
-            state.lastTestEmail = { ok: false, message: msg, route, to: to_email, timestamp: Date.now() };
-            showToast(msg, 'error');
-        }
-    } catch (_) {
-        state.lastTestEmail = { ok: false, message: 'Network error calling email test endpoint', route, to: to_email, timestamp: Date.now() };
-        showToast('Communication error dispatching test email', 'error');
+            body: JSON.stringify({ mailbox_type: route, to_email: to })
+        }).then(parseEnvelope);
+        st.emailTestResult = { ok: res.ok, message: res.message || (res.ok ? 'Verification email sent!' : 'Failed to send email') };
+        showToast(st.emailTestResult.message, res.ok ? 'success' : 'error');
+        rerender();
     } finally {
         hideLoading();
-        if (window.renderTabContentDOM) window.renderTabContentDOM();
     }
 };
 
-window.toggleNewWebhookRuleForm = (force) => {
-    const state = getIntegrationState();
-    state.showNewRuleForm = typeof force === 'boolean' ? force : !state.showNewRuleForm;
-    if (window.renderTabContentDOM) window.renderTabContentDOM();
+// Webhook Studio Handlers
+window.openWebhookRuleModal = (ruleId = null) => {
+    const st = getState();
+    const existing = ruleId ? st.webhookRules.find(r => r.id === ruleId) : null;
+    st.editingRuleId = existing ? existing.id : null;
+    const headersObj = existing?.headers && typeof existing.headers === 'object' ? existing.headers : {};
+    st.customHeaderRows = Object.entries(headersObj).map(([k, v]) => ({ k, v }));
+
+    openSlideDrawer(
+        existing ? 'Edit Webhook Rule' : 'New Webhook Rule',
+        'Configure event trigger, endpoint, retry policy, and HMAC signing',
+        `
+            <div class="form-group" style="margin-bottom:12px;">
+                <label class="form-label">Rule Name *</label>
+                <input id="wh-rule-name" class="form-input" value="${escapeHTML(existing?.name || '')}" placeholder="e.g. Payment Captured Alert">
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 120px; gap:10px; margin-bottom:12px;">
+                <div class="form-group">
+                    <label class="form-label">Event Type *</label>
+                    <select id="wh-rule-event" class="form-select">
+                        ${EVENT_TYPE_OPTIONS.map(ev => `<option value="${ev}" ${existing?.event_type === ev ? 'selected' : ''}>${ev}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Method</label>
+                    <select id="wh-rule-method" class="form-select">
+                        ${['POST','PUT','GET'].map(m => `<option value="${m}" ${(existing?.http_method || 'POST') === m ? 'selected' : ''}>${m}</option>`).join('')}
+                    </select>
+                </div>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label class="form-label">Endpoint URL (HTTPS recommended) *</label>
+                <input id="wh-rule-url" class="form-input code-mono" value="${escapeHTML(existing?.endpoint_url || '')}" placeholder="https://hooks.example.com/sri-nathi">
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+                <div class="form-group">
+                    <label class="form-label">Timeout (seconds)</label>
+                    <input id="wh-rule-timeout" type="number" min="1" max="30" class="form-input" value="${existing?.timeout_seconds || 10}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Max Retries</label>
+                    <input id="wh-rule-retries" type="number" min="0" max="5" class="form-input" value="${existing?.retry_count ?? 3}">
+                </div>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label class="form-label">HMAC Signing Secret ${existing?.has_signing_secret ? '(Configured — leave blank to keep)' : '(Optional)'}</label>
+                <input id="wh-rule-secret" type="password" class="form-input code-mono" placeholder="${existing?.has_signing_secret ? 'Leave blank to keep existing secret' : 'whsec_...'}" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+                <label class="form-label">Custom Headers (optional JSON object)</label>
+                <textarea id="wh-rule-headers" class="form-input code-mono" rows="3" placeholder='{"X-Source": "sri-nathi"}'>${escapeHTML(JSON.stringify(headersObj, null, 2))}</textarea>
+            </div>
+        `,
+        `
+            <button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Cancel</button>
+            <button type="button" class="btn btn-primary" onclick="window.saveWebhookRuleForm()">${existing ? 'Save Changes' : 'Create Rule'}</button>
+        `
+    );
 };
 
-window.createWebhookRule = async () => {
-    const name = (document.getElementById('wh-new-name')?.value || '').trim();
-    const event_type = document.getElementById('wh-new-event')?.value || 'INVOICE_CREATED';
-    const http_method = document.getElementById('wh-new-method')?.value || 'POST';
-    const endpoint_url = (document.getElementById('wh-new-url')?.value || '').trim();
-
-    if (!name || !endpoint_url) {
-        showToast('Rule name and endpoint URL are required', 'error');
+window.saveWebhookRuleForm = async () => {
+    const st = getState();
+    const name = (document.getElementById('wh-rule-name')?.value || '').trim();
+    const event_type = document.getElementById('wh-rule-event')?.value || 'payment.captured';
+    const http_method = document.getElementById('wh-rule-method')?.value || 'POST';
+    const endpoint_url = (document.getElementById('wh-rule-url')?.value || '').trim();
+    const timeout_seconds = Number(document.getElementById('wh-rule-timeout')?.value || 10);
+    const retry_count = Number(document.getElementById('wh-rule-retries')?.value ?? 3);
+    const signing_secret = (document.getElementById('wh-rule-secret')?.value || '').trim();
+    let headers = {};
+    try {
+        const rawH = (document.getElementById('wh-rule-headers')?.value || '{}').trim();
+        headers = rawH ? JSON.parse(rawH) : {};
+    } catch (_) {
+        showToast('Custom Headers must be valid JSON', 'error');
         return;
     }
+    if (!name || !endpoint_url) { showToast('Name and Endpoint URL are required', 'error'); return; }
 
-    showLoading('Creating webhook event rule...');
-    try {
-        const res = await apiCall('/api/business/webhooks/rules', {
-            method: 'POST',
-            body: JSON.stringify({
-                name,
-                event_type,
-                http_method,
-                endpoint_url,
-                condition_json: {},
-                payload_template: {},
-                is_active: true
-            })
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok && data?.status === 'success') {
-            getIntegrationState().showNewRuleForm = false;
-            showToast('Webhook rule created', 'success');
-            await loadIntegrationsData(true);
-        } else {
-            showToast(data?.detail || 'Failed to create webhook rule', 'error');
-        }
-    } catch (_) {
-        showToast('Communication error creating webhook rule', 'error');
-    } finally {
-        hideLoading();
-    }
+    const body = { name, event_type, http_method, endpoint_url, timeout_seconds, retry_count, headers };
+    if (signing_secret) body.signing_secret = signing_secret;
+
+    const url = st.editingRuleId
+        ? `/api/business/webhooks/rules/${encodeURIComponent(st.editingRuleId)}`
+        : '/api/business/webhooks/rules';
+    const method = st.editingRuleId ? 'PUT' : 'POST';
+    const res = await apiCall(url, { method, body: JSON.stringify(body) }).then(parseEnvelope);
+    if (!res.ok) { showToast(res.message || 'Failed to save rule', 'error'); return; }
+    showToast(st.editingRuleId ? 'Webhook rule updated' : 'Webhook rule created', 'success');
+    closeSlideDrawer();
+    await loadIntegrationsData(true);
 };
 
-window.toggleWebhookRule = async (ruleId, isActive) => {
-    try {
-        const res = await apiCall(`/api/business/webhooks/rules/${encodeURIComponent(ruleId)}`, {
-            method: 'PUT',
-            body: JSON.stringify({ is_active: Boolean(isActive) })
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok) {
-            const rule = getIntegrationState().webhookRules.find(r => String(r.id) === String(ruleId));
-            if (rule) rule.is_active = Boolean(isActive);
-            showToast(`Rule ${isActive ? 'enabled' : 'paused'}`, 'success');
-        } else {
-            showToast(data?.detail || 'Failed to update rule', 'error');
-            await loadIntegrationsData(true);
-        }
-    } catch (_) {
-        showToast('Communication error updating rule', 'error');
+window.toggleWebhookRuleActive = async (ruleId, isActive) => {
+    const res = await apiCall(`/api/business/webhooks/rules/${encodeURIComponent(ruleId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ is_active: Boolean(isActive) })
+    }).then(parseEnvelope);
+    if (res.ok) {
+        const rule = getState().webhookRules.find(r => r.id === ruleId);
+        if (rule) rule.is_active = Boolean(isActive);
+        showToast(`Rule ${isActive ? 'enabled' : 'paused'}`, 'success');
+    } else {
+        showToast(res.message || 'Update failed', 'error');
+    }
+    rerender();
+};
+
+window.deleteWebhookRuleConfirm = async (ruleId, name) => {
+    if (!confirm(`Delete webhook rule "${name}" and its delivery logs?`)) return;
+    const res = await apiCall(`/api/business/webhooks/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' }).then(parseEnvelope);
+    if (res.ok) {
+        showToast('Webhook rule deleted', 'success');
         await loadIntegrationsData(true);
+    } else {
+        showToast(res.message || 'Delete failed', 'error');
     }
 };
 
-window.testWebhookRule = async (ruleId) => {
-    showLoading('Triggering test webhook delivery...');
+window.rotateWebhookRuleSecret = async (ruleId) => {
+    if (!confirm('Generate a new HMAC signing secret? Any receiver using the old secret must be updated.')) return;
+    const res = await apiCall(`/api/business/webhooks/rules/${encodeURIComponent(ruleId)}/rotate-secret`, { method: 'POST' }).then(parseEnvelope);
+    if (!res.ok) { showToast(res.message || 'Rotation failed', 'error'); return; }
+    const sec = res.data?.signing_secret || '';
+    openSlideDrawer(
+        'New Webhook Signing Secret',
+        'Store this securely — it will NOT be shown again',
+        `
+            <div class="int-probe-banner warn" style="margin-bottom:14px;">
+                Copy this secret now and configure your receiver to verify <code>X-SriNathi-Signature</code> (HMAC-SHA256).
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <code class="code-mono" style="flex:1; padding:10px; background:var(--bg-surface-secondary); border:1px solid var(--border); border-radius:8px; word-break:break-all;">${escapeHTML(sec)}</code>
+                <button type="button" class="btn btn-primary" onclick="window.copyTextFeedback('${escapeHTML(sec)}', 'Signing secret copied')">Copy</button>
+            </div>
+        `,
+        `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Done</button>`
+    );
+    await loadIntegrationsData(true);
+};
+
+window.testWebhookRuleLive = async (ruleId) => {
+    showLoading('Executing live webhook probe...');
     try {
-        const res = await apiCall(`/api/business/webhooks/rules/${encodeURIComponent(ruleId)}/test`, {
-            method: 'POST'
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok) {
-            showToast(data?.message || 'Webhook test triggered', 'success');
-            setTimeout(() => loadIntegrationsData(true), 500);
-        } else {
-            showToast(data?.detail || 'Failed to trigger webhook test', 'error');
-        }
-    } catch (_) {
-        showToast('Communication error triggering webhook test', 'error');
+        const res = await apiCall(`/api/business/webhooks/rules/${encodeURIComponent(ruleId)}/test`, { method: 'POST' }).then(parseEnvelope);
+        const d = res.data || {};
+        openSlideDrawer(
+            'Live Webhook Test Result',
+            `HTTP ${d.status_code ?? 'ERR'} · ${d.latency_ms ?? 0}ms · ${d.signed ? 'HMAC Signed' : 'Unsigned'}`,
+            `
+                <div class="int-probe-banner ${d.status === 'success' ? 'ok' : 'err'}" style="margin-bottom:12px;">
+                    <strong>${escapeHTML((d.status || 'failed').toUpperCase())}</strong> — HTTP ${escapeHTML(String(d.status_code ?? 0))} in ${escapeHTML(String(d.latency_ms ?? 0))} ms
+                </div>
+                <div class="form-label" style="margin-bottom:6px;">Response Preview</div>
+                <pre class="int-json-pre">${escapeHTML(d.response_preview || '(empty response body)')}</pre>
+            `,
+            `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+        );
+        await loadIntegrationsData(true);
     } finally {
         hideLoading();
     }
 };
 
-window.replayWebhookLog = async (logId) => {
-    showLoading('Replaying webhook delivery...');
-    try {
-        const res = await apiCall(`/api/business/webhooks/logs/${encodeURIComponent(logId)}/replay`, {
-            method: 'POST'
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok) {
-            showToast(data?.message || 'Webhook replay queued', 'success');
-            setTimeout(() => loadIntegrationsData(true), 600);
-        } else {
-            showToast(data?.detail || 'Failed to replay webhook delivery', 'error');
-        }
-    } catch (_) {
-        showToast('Communication error replaying delivery', 'error');
-    } finally {
-        hideLoading();
-    }
+window.inspectWebhookDelivery = (logId) => {
+    const l = getState().webhookLogs.find(x => x.id === logId);
+    if (!l) return;
+    const payloadStr = typeof l.payload === 'string' ? l.payload : JSON.stringify(l.payload || {}, null, 2);
+    openSlideDrawer(
+        `Delivery ${l.id}`,
+        `HTTP ${l.response_status || 'ERR'} · ${l.latency_ms ?? '-'}ms · Attempt #${l.attempt_number || 1}`,
+        `
+            <div class="form-label" style="margin-bottom:6px;">Request Payload</div>
+            <pre class="int-json-pre" style="margin-bottom:14px;">${escapeHTML(payloadStr)}</pre>
+            <div class="form-label" style="margin-bottom:6px;">Response Body</div>
+            <pre class="int-json-pre">${escapeHTML(l.response_body || '(empty)')}</pre>
+        `,
+        `
+            <button type="button" class="btn btn-secondary" onclick="window.replaySingleWebhook('${escapeHTML(l.id)}')">Replay</button>
+            <button type="button" class="btn btn-primary" onclick="window.closeSlideDrawer()">Close</button>
+        `
+    );
 };
 
-window.inspectWebhookRule = (ruleId) => {
-    const rule = getIntegrationState().webhookRules.find(r => String(r.id) === String(ruleId));
-    if (!rule) return;
-
-    const bodyHTML = `
-        <div style="display: flex; flex-direction: column; gap: 14px;">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); font-size: 12.5px;">
-                <div><span style="color: var(--text-muted);">Rule ID:</span><br><strong class="code-mono">${escapeHTML(rule.id)}</strong></div>
-                <div><span style="color: var(--text-muted);">Event Type:</span><br><strong class="code-mono">${escapeHTML(rule.event_type)}</strong></div>
-                <div style="grid-column: span 2;"><span style="color: var(--text-muted);">Endpoint:</span><br><code class="code-mono" style="word-break: break-all;">${escapeHTML(rule.http_method || 'POST')} ${escapeHTML(rule.endpoint_url)}</code></div>
-            </div>
-            <div>
-                <div class="form-label" style="margin-bottom: 6px;">Condition JSON</div>
-                <pre style="margin: 0; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); font-size: 12px; overflow-x: auto; color: var(--text-primary);">${escapeHTML(JSON.stringify(rule.condition_json || {}, null, 2))}</pre>
-            </div>
-            <div>
-                <div class="form-label" style="margin-bottom: 6px;">Payload Template</div>
-                <pre style="margin: 0; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); font-size: 12px; overflow-x: auto; color: var(--text-primary);">${escapeHTML(JSON.stringify(rule.payload_template || {}, null, 2))}</pre>
-            </div>
-        </div>
-    `;
-    const footerHTML = `
-        <button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>
-        <button type="button" class="btn btn-primary" onclick="window.testWebhookRule('${escapeHTML(rule.id)}')">Trigger Test</button>
-    `;
-    openSlideDrawer(rule.name || 'Webhook Rule', 'Rule configuration & payload template', bodyHTML, footerHTML);
+window.replaySingleWebhook = async (logId) => {
+    const res = await apiCall(`/api/business/webhooks/logs/${encodeURIComponent(logId)}/replay`, { method: 'POST' }).then(parseEnvelope);
+    showToast(res.ok ? 'Webhook replay queued' : (res.message || 'Replay failed'), res.ok ? 'success' : 'error');
 };
 
-window.inspectWebhookLog = (logId) => {
-    const log = getIntegrationState().webhookLogs.find(l => String(l.id) === String(logId));
-    if (!log) return;
-
-    let parsedPayload = log.payload;
-    if (typeof parsedPayload === 'string') {
-        try { parsedPayload = JSON.parse(parsedPayload); } catch (_) {}
-    }
-    const statusCode = Number(log.response_status);
-    const isOk = statusCode >= 200 && statusCode < 300;
-
-    const bodyHTML = `
-        <div style="display: flex; flex-direction: column; gap: 14px;">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); font-size: 12.5px;">
-                <div><span style="color: var(--text-muted);">Log ID:</span><br><strong class="code-mono">${escapeHTML(log.id)}</strong></div>
-                <div><span style="color: var(--text-muted);">Rule ID:</span><br><strong class="code-mono">${escapeHTML(log.rule_id || '-')}</strong></div>
-                <div><span style="color: var(--text-muted);">Timestamp:</span><br><strong>${escapeHTML(formatDateTime(log.created_at))}</strong></div>
-                <div><span style="color: var(--text-muted);">HTTP Response:</span><br><span class="status-badge ${isOk ? 'badge-active' : 'badge-danger'}">${statusCode || 'ERR'}</span></div>
-            </div>
-            <div>
-                <div class="form-label" style="margin-bottom: 6px;">Dispatched JSON Payload</div>
-                <pre style="margin: 0; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); font-size: 12px; overflow-x: auto; color: var(--text-primary);">${escapeHTML(typeof parsedPayload === 'object' ? JSON.stringify(parsedPayload, null, 2) : String(parsedPayload || '{}'))}</pre>
-            </div>
-            <div>
-                <div class="form-label" style="margin-bottom: 6px;">Remote Response Body</div>
-                <pre style="margin: 0; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); font-size: 12px; overflow-x: auto; color: var(--text-secondary); white-space: pre-wrap;">${escapeHTML(log.response_body || '(Empty response body)')}</pre>
-            </div>
-        </div>
-    `;
-    const footerHTML = `
-        <button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>
-        <button type="button" class="btn btn-gold" onclick="window.closeSlideDrawer(); window.replayWebhookLog('${escapeHTML(log.id)}')">Replay Delivery</button>
-    `;
-    openSlideDrawer('Webhook Delivery Payload', `Log #${log.id}`, bodyHTML, footerHTML);
-};
-
-window.saveIntegrations = async () => {
-    const state = getIntegrationState();
-    const existing = state.integrations || window.integrationsConfig || {};
-
-    const pineMid = (document.getElementById('int-pine-mid')?.value || '').trim();
-    const pineIp = (document.getElementById('int-pine-ip')?.value || '').trim();
-    const pinePort = (document.getElementById('int-pine-port')?.value || '8080').trim();
-    const pineKey = (document.getElementById('int-pine-key')?.value || '').trim();
-
-    const odClient = (document.getElementById('int-onedrive-client')?.value || '').trim();
-    const odTenant = (document.getElementById('int-onedrive-tenant')?.value || 'common').trim();
-    const odFolder = (document.getElementById('int-onedrive-folder')?.value || '/SriNathi_Backups/Production').trim();
-
-    const rzpActive = Boolean(document.getElementById('int-rzp-active')?.checked);
-    const rzpKey = (document.getElementById('int-rzp-key')?.value || '').trim();
-    const rzpSecret = (document.getElementById('int-rzp-secret')?.value || '').trim();
-    const upiVpa = (document.getElementById('int-upi-vpa')?.value || '').trim();
-
-    const swiggyRid = (document.getElementById('int-swiggy-rid')?.value || '').trim();
-    const swiggySecret = (document.getElementById('int-swiggy-secret')?.value || '').trim();
-    const zomatoRid = (document.getElementById('int-zomato-rid')?.value || '').trim();
-    const zomatoSecret = (document.getElementById('int-zomato-secret')?.value || '').trim();
-
-    const smtpHost = (document.getElementById('email-smtp-host')?.value || '').trim() || 'smtp.office365.com';
-    const smtpPort = parseInt(document.getElementById('email-smtp-port')?.value || '587', 10) || 587;
-    const smtpUser = (document.getElementById('email-smtp-user')?.value || '').trim();
-
-    const configPayload = {
-        ...existing,
-        pineLabsMerchantId: pineMid,
-        pineLabsApiKey: pineKey,
-        oneDriveClientId: odClient,
-        oneDriveTenantId: odTenant,
-        smtpHost,
-        smtpPort,
-        smtpUser,
-        swiggyWebhookSecret: swiggySecret,
-        zomatoWebhookSecret: zomatoSecret,
-        pine_labs: {
-            ...(existing.pine_labs || {}),
-            enabled: Boolean(pineMid),
-            merchant_id: pineMid,
-            terminal_ip: pineIp || '192.168.1.150',
-            terminal_port: pinePort,
-            api_key: pineKey
-        },
-        onedrive: {
-            ...(existing.onedrive || {}),
-            enabled: Boolean(odClient),
-            client_id: odClient,
-            tenant_id: odTenant,
-            backup_folder: odFolder
-        },
-        smtp_email: {
-            ...(existing.smtp_email || {}),
-            enabled: Boolean(smtpUser),
-            host: smtpHost,
-            port: smtpPort,
-            username: smtpUser
-        },
-        upi_gateway: {
-            ...(existing.upi_gateway || {}),
-            enabled: Boolean(upiVpa),
-            vpa_id: upiVpa
-        },
-        razorpay: {
-            active: rzpActive,
-            keyId: rzpKey,
-            keySecret: rzpSecret
-        },
-        swiggy_zomato: {
-            ...(existing.swiggy_zomato || {}),
-            swiggy_enabled: Boolean(swiggyRid || swiggySecret),
-            swiggy_restaurant_id: swiggyRid,
-            swiggy_secret: swiggySecret,
-            zomato_enabled: Boolean(zomatoRid || zomatoSecret),
-            zomato_restaurant_id: zomatoRid,
-            zomato_secret: zomatoSecret
-        }
-    };
-
-    showLoading('Saving connected service configurations...');
-    try {
-        const res = await apiCall('/api/business/integrations', {
-            method: 'POST',
-            body: JSON.stringify({ config: configPayload })
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok && data?.status === 'success') {
-            state.integrations = configPayload;
-            window.integrationsConfig = configPayload;
-            // Sync Razorpay snapshot cleanly for payment terminal compatibility
-            try {
-                const local = JSON.parse(localStorage.getItem('sri_nathi_settings') || '{}');
-                local.payment_terminals = local.payment_terminals || {};
-                local.payment_terminals.razorpay = { active: rzpActive, keyId: rzpKey, keySecret: rzpSecret };
-                localStorage.setItem('sri_nathi_settings', JSON.stringify(local));
-            } catch (_) {}
-            showSuccessOverlay('Connected services saved successfully');
-        } else {
-            showToast(data?.detail || 'Failed to save integrations', 'error');
-        }
-    } catch (_) {
-        showToast('Communication error', 'error');
-    } finally {
-        hideLoading();
-    }
-};
-
-window.testIntegrationPing = async (serviceName) => {
-    const normalized = serviceName === 'pine-labs' ? 'pine_labs' : serviceName;
-    showLoading(`Testing ${serviceName} gateway connection...`);
-    try {
-        const res = await apiCall(`/api/business/integrations/test/${encodeURIComponent(normalized)}`, {
-            method: 'POST'
-        });
-        const { ok, payload: data } = await parseEnvelope(res);
-        if (ok && data?.status === 'success') {
-            const latency = data?.data?.latency_ms ?? data?.latencyMs ?? null;
-            const msg = data?.data?.message || `${serviceName.toUpperCase()} connection verified`;
-            showToast(latency != null ? `${msg} (${latency}ms)` : msg, 'success');
-        } else {
-            showToast(data?.detail || 'Gateway connection diagnostic failed', 'error');
-        }
-    } catch (_) {
-        showToast('Diagnostic communication error', 'error');
-    } finally {
-        hideLoading();
-    }
+window.replayAllFailedWebhooks = async () => {
+    const res = await apiCall('/api/business/webhooks/logs/replay-failed', { method: 'POST' }).then(parseEnvelope);
+    showToast(res.message || (res.ok ? 'Failed deliveries queued' : 'Bulk replay failed'), res.ok ? 'success' : 'error');
 };
