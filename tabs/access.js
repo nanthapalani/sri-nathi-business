@@ -533,6 +533,15 @@ window.toggleStaffLock = async (empId, newLockStatus) => {
 window.openAddStaffModal = () => {
     const db = getDB();
     const units = db.units || [];
+    const groups = (db.business_groups || []).filter(g => g && g.active !== false);
+    const orgOptionsHtml = groups.length > 0
+        ? groups.map(g => `<option value="${escapeHTML(g.code || g.id)}">${escapeHTML(g.name || g.code || g.id)}</option>`).join('')
+        : `
+                        <option value="ORG_RESTAURANT">Sri Nathi Restaurant</option>
+                        <option value="ORG_CATERING">Sri Nathi Catering Services</option>
+                        <option value="ORG_DHABA">Sri Nathi Dhaba</option>
+                        <option value="ORG_KUDAGU">Kudagu Coffee</option>
+                        <option value="ORG_VENTURES">Nantha Ventures India Pvt Ltd (Corporate MGMT)</option>`;
     let modalEl = document.getElementById('business-modal');
     if (!modalEl) {
         modalEl = document.createElement('div');
@@ -558,22 +567,19 @@ window.openAddStaffModal = () => {
                 <div class="form-group" style="margin-bottom: 14px;">
                     <label class="form-label">Payroll Legal Entity *</label>
                     <select id="staff-modal-org" class="form-select">
-                        <option value="ORG_RESTAURANT">Sri Nathi Restaurant</option>
-                        <option value="ORG_CATERING">Sri Nathi Catering Services</option>
-                        <option value="ORG_DHABA">Sri Nathi Dhaba</option>
-                        <option value="ORG_KUDAGU">Kudagu Coffee</option>
-                        <option value="ORG_VENTURES">Nantha Ventures India Pvt Ltd (Corporate MGMT)</option>
+                        ${orgOptionsHtml}
                     </select>
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Role *</label>
                         <select id="staff-modal-role" class="form-select">
-                            <option value="Cashier">Cashier</option>
-                            <option value="Branch Manager">Branch Manager</option>
-                            <option value="Accountant">Accountant</option>
-                            <option value="Kitchen Staff">Kitchen Staff</option>
-                            <option value="Top Management">Top Management</option>
+                            <option value="Cashier">Cashier (Sales / POS)</option>
+                            <option value="Branch Manager">Branch Manager (Sales / HRMS)</option>
+                            <option value="Accountant">Accountant (Finance)</option>
+                            <option value="Kitchen Staff">Kitchen Staff (Sales / KDS)</option>
+                            <option value="Top Management">Top Management (All Portals + Console)</option>
+                            <option value="admin">Admin (All Portals + Console)</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -606,7 +612,7 @@ window.openAddStaffModal = () => {
 window.saveNewStaff = async () => {
     const name = document.getElementById('staff-modal-name').value.trim();
     const role = document.getElementById('staff-modal-role').value;
-    const unitId = document.getElementById('staff-modal-unit').value;
+    const selectedUnitId = document.getElementById('staff-modal-unit').value || 'unit-1';
     const empId = document.getElementById('staff-modal-id').value.trim();
     const pass = document.getElementById('staff-modal-pass').value.trim();
 
@@ -618,32 +624,59 @@ window.saveNewStaff = async () => {
     showLoading('Creating staff account...');
     try {
         const db = getDB();
-        db.employees = db.employees || [];
         const orgCode = document.getElementById('staff-modal-org') ? document.getElementById('staff-modal-org').value : 'ORG_RESTAURANT';
-        const canSwitch = (role === 'Top Management' || role === 'admin');
+        const roleLc = role.toLowerCase();
+        const isMgmt = (roleLc === 'top management' || roleLc === 'admin');
+        const dbUnitId = isMgmt ? 'mgmt' : selectedUnitId;
 
-        const newEmp = {
+        const apiPayload = {
             id: empId,
-            empId,
+            unit_id: dbUnitId,
             name,
             role,
             org_code: orgCode,
-            assignedUnitId: unitId,
-            assigned_unit_id: unitId,
-            can_switch_outlets: canSwitch,
+            payroll_org_code: orgCode,
+            assigned_unit_id: selectedUnitId,
+            can_switch_outlets: isMgmt,
             password: pass,
+            allowed_device_id: null
+        };
+
+        const res = await SecureAPIConnector.upsert('employees', dbUnitId, [apiPayload]);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body || Number(body.upserted || 0) < 1) {
+            const msg = body?.detail || body?.message || `Server rejected request (HTTP ${res.status})`;
+            showToast(`Failed to create staff member: ${msg}`, 'error');
+            return;
+        }
+
+        const localEmp = {
+            id: empId,
+            empId,
+            unit_id: dbUnitId,
+            name,
+            role,
+            org_code: orgCode,
+            payroll_org_code: orgCode,
+            assignedUnitId: selectedUnitId,
+            assigned_unit_id: selectedUnitId,
+            can_switch_outlets: isMgmt,
             isLocked: false,
             is_locked: false,
             allowedDeviceId: null,
             allowed_device_id: null
         };
-        db.employees.push(newEmp);
-        await SecureAPIConnector.upsert('employees', unitId, [newEmp]);
-        await saveDB(db);
+        db.employees = (db.employees || []).filter(e => String(e.id || e.empId || '').toLowerCase() !== empId.toLowerCase());
+        db.employees.push(localEmp);
+        window._sessionsTelemetryCache = null;
+
         window.closeModal();
-        showSuccessOverlay(`Staff member "${name}" registered successfully`);
+        showSuccessOverlay(`Staff member "${name}" (${empId}) saved to database`);
+        if (typeof window.syncDataFromServer === 'function') {
+            window.syncDataFromServer().catch(() => {});
+        }
     } catch (e) {
-        showToast('Failed to save staff member', 'error');
+        showToast(e?.message || 'Failed to save staff member', 'error');
     } finally {
         hideLoading();
         if (window.renderTabContentDOM) window.renderTabContentDOM();
