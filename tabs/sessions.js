@@ -13,14 +13,15 @@ import {
 
 const PORTAL_META = {
     ALL: { label: 'All Portals', badgeClass: 'portal-badge-slate' },
-    admin_console: { label: 'Business Admin Console', badgeClass: 'portal-badge-gold' },
-    sales: { label: 'Sales Portal', badgeClass: 'portal-badge-emerald' },
-    hrms: { label: 'HRMS Portal', badgeClass: 'portal-badge-blue' },
-    fin: { label: 'Finance Module', badgeClass: 'portal-badge-purple' },
-    desktop: { label: 'Desktop Client', badgeClass: 'portal-badge-slate' }
+    admin_console: { label: 'Admin Console', badgeClass: 'portal-badge-gold' },
+    sales: { label: 'Sales', badgeClass: 'portal-badge-emerald' },
+    hrms: { label: 'HRMS', badgeClass: 'portal-badge-blue' },
+    fin: { label: 'Finance', badgeClass: 'portal-badge-purple' },
+    customer: { label: 'Customer', badgeClass: 'portal-badge-blue' },
+    desktop: { label: 'Desktop', badgeClass: 'portal-badge-slate' }
 };
 
-const PORTAL_FILTERS = ['ALL', 'admin_console', 'sales', 'hrms', 'fin'];
+const PORTAL_FILTERS = ['ALL', 'admin_console', 'sales', 'hrms', 'fin', 'customer'];
 
 const sessionsState = {
     loading: false,
@@ -29,14 +30,17 @@ const sessionsState = {
     data: null,
     lastFetchedAt: 0,
     portalFilter: 'ALL',
+    presenceFilter: 'ALL',
     directoryFilter: 'ALL',
     searchQuery: '',
     refreshTimer: null,
-    revokingId: null
+    revokingId: null,
+    expandedEmpIds: {}
 };
 
+// Default to 'directory' (All Users) so IT admins immediately see session details of EVERY user
 if (!window.sessionsViewTab) {
-    window.sessionsViewTab = 'active';
+    window.sessionsViewTab = 'directory';
 }
 
 const getAuthToken = () => {
@@ -267,7 +271,15 @@ const computeViewCollections = () => {
     const portalFilter = sessionsState.portalFilter || 'ALL';
     const dirFilter = sessionsState.directoryFilter || 'ALL';
 
-    const portalCounts = { ALL: activeSessions.length, admin_console: 0, sales: 0, hrms: 0, fin: 0 };
+    const activeByEmp = new Map();
+    activeSessions.forEach(s => {
+        const key = String(s.employee_id || '');
+        if (!key) return;
+        if (!activeByEmp.has(key)) activeByEmp.set(key, []);
+        activeByEmp.get(key).push(s);
+    });
+
+    const portalCounts = { ALL: activeSessions.length, admin_console: 0, sales: 0, hrms: 0, fin: 0, customer: 0 };
     activeSessions.forEach(s => {
         const key = normalizePortalKey(s.target_portal);
         if (key in portalCounts) portalCounts[key] += 1;
@@ -276,6 +288,7 @@ const computeViewCollections = () => {
     const filteredActive = activeSessions.filter(s => {
         const key = normalizePortalKey(s.target_portal);
         if (portalFilter !== 'ALL' && key !== portalFilter) return false;
+        if (sessionsState.presenceFilter !== 'ALL' && String(s.presence || 'ONLINE').toUpperCase() !== sessionsState.presenceFilter) return false;
         const branchLabel = resolveBranchGroupLabel(s, unitMap, groupMap);
         return matchesSearch([
             s.employee_name,
@@ -291,21 +304,29 @@ const computeViewCollections = () => {
 
     const filteredDirectory = directory.filter(u => {
         const isOnline = Boolean(u.is_online || Number(u.active_session_count || 0) > 0);
+        const pres = String(u.presence || (isOnline ? 'ONLINE' : (u.last_login_at ? 'OFFLINE' : 'NEVER'))).toUpperCase();
         const hasLogin = Boolean(u.last_login_at);
         const pKey = u.last_login_portal ? normalizePortalKey(u.last_login_portal) : '';
 
-        if (portalFilter !== 'ALL' && pKey !== portalFilter) return false;
-        if (dirFilter === 'ONLINE' && !isOnline) return false;
+        if (portalFilter !== 'ALL') {
+            const matchesActivePortal = Array.isArray(u.active_portals) && u.active_portals.some(p => normalizePortalKey(p) === portalFilter);
+            if (!matchesActivePortal && pKey !== portalFilter) return false;
+        }
+        if (dirFilter === 'ONLINE' && pres !== 'ONLINE') return false;
+        if (dirFilter === 'IDLE_STALE' && pres !== 'IDLE' && pres !== 'STALE') return false;
         if (dirFilter === 'OFFLINE' && isOnline) return false;
         if (dirFilter === 'NEVER' && hasLogin) return false;
+        if (dirFilter === 'LOCKED' && !u.is_locked) return false;
 
         const branchLabel = resolveBranchGroupLabel(u, unitMap, groupMap);
         return matchesSearch([
             u.employee_name || u.name,
             u.employee_id || u.id,
             u.role,
+            u.group_name,
             u.last_login_ip,
             u.last_login_location,
+            u.last_device_label,
             branchLabel,
             pKey ? (PORTAL_META[pKey]?.label || u.last_login_portal) : ''
         ], query);
@@ -334,6 +355,9 @@ const computeViewCollections = () => {
 
     const kpis = {
         activeSessions: summary.currently_online_sessions ?? activeSessions.length,
+        onlineNow: summary.online_now_count ?? activeSessions.filter(s => s.presence === 'ONLINE').length,
+        idleCount: summary.idle_count ?? activeSessions.filter(s => s.presence === 'IDLE').length,
+        staleCount: summary.stale_count ?? activeSessions.filter(s => s.presence === 'STALE').length,
         uniqueOnline: summary.unique_users_online ?? new Set(activeSessions.map(s => s.employee_id).filter(Boolean)).size,
         loggedInToday: summary.logged_in_today ?? computedLoggedToday,
         externalSessions: summary.external_ip_sessions ?? activeSessions.filter(s => String(s.network_zone || '').toUpperCase() === 'PUBLIC').length,
@@ -343,6 +367,7 @@ const computeViewCollections = () => {
 
     return {
         activeSessions,
+        activeByEmp,
         directory,
         events,
         filteredActive,
@@ -471,14 +496,73 @@ const renderActiveSessionsTable = (collections, icons) => {
     `;
 };
 
+const cleanIpDisplay = (ip) => {
+    const raw = String(ip || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('[') && raw.includes(']')) return raw.slice(1, raw.indexOf(']'));
+    const parts = raw.split(':');
+    if (parts.length === 2 && /^\d+$/.test(parts[1])) return parts[0];
+    return raw;
+};
+
+const formatIdleAge = (sec) => {
+    if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return '';
+    const s = Math.max(0, Math.floor(Number(sec)));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    return `${h}h ${m % 60}m`;
+};
+
+const renderPresenceBadge = (presence, opts = {}) => {
+    const p = String(presence || 'OFFLINE').toUpperCase();
+    const count = Number(opts.count || 0);
+    const idleSec = opts.idleSeconds;
+    const locked = Boolean(opts.isLocked);
+    const suffix = count > 1 ? ` (${count})` : '';
+    const idleHint = (idleSec != null && p !== 'ONLINE' && p !== 'OFFLINE' && p !== 'NEVER') ? ` · ${formatIdleAge(idleSec)}` : '';
+    const lockedTag = locked ? `<span class="status-badge badge-danger" style="font-size:10px; padding:1px 6px; margin-left:4px;">Locked</span>` : '';
+
+    if (p === 'ONLINE') {
+        return `<span class="status-badge badge-active tabular-nums"><span class="session-dot online"></span>Online${suffix}</span>${lockedTag}`;
+    }
+    if (p === 'IDLE') {
+        return `<span class="status-badge badge-warning tabular-nums"><span class="session-dot idle"></span>Idle${suffix}${idleHint}</span>${lockedTag}`;
+    }
+    if (p === 'STALE') {
+        return `<span class="status-badge tabular-nums session-badge-stale"><span class="session-dot stale"></span>Stale${suffix}${idleHint}</span>${lockedTag}`;
+    }
+    if (p === 'NEVER') {
+        return `<span class="status-badge session-badge-stale"><span class="session-dot offline"></span>Never Logged In</span>${lockedTag}`;
+    }
+    return `<span class="status-badge session-badge-offline"><span class="session-dot offline"></span>Offline</span>${lockedTag}`;
+};
+
+const renderIpWithCopy = (ip) => {
+    const clean = cleanIpDisplay(ip);
+    if (!clean) return '<span style="color: var(--text-muted);">-</span>';
+    const safe = escapeHTML(clean);
+    return `
+        <span class="session-ip-wrap">
+            <code class="code-mono" style="font-size: 12px; font-weight: 600; color: var(--text-primary);">${safe}</code>
+            <button type="button" class="session-copy-btn" onclick="window.copySessionIp('${safe}')" title="Copy IP address" aria-label="Copy IP address">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            </button>
+        </span>
+    `;
+};
+
 const renderDirectoryTable = (collections, icons) => {
-    const { filteredDirectory, unitMap, groupMap } = collections;
+    const { filteredDirectory, activeByEmp, unitMap, groupMap } = collections;
 
     const filterPills = [
-        { id: 'ALL', label: 'All Staff' },
+        { id: 'ALL', label: 'All Users' },
         { id: 'ONLINE', label: 'Online Now' },
+        { id: 'IDLE_STALE', label: 'Idle / Stale' },
         { id: 'OFFLINE', label: 'Offline' },
-        { id: 'NEVER', label: 'Never Logged In' }
+        { id: 'NEVER', label: 'Never Logged In' },
+        { id: 'LOCKED', label: 'Locked' }
     ];
 
     return `
@@ -494,78 +578,160 @@ const renderDirectoryTable = (collections, icons) => {
                 `).join('')}
             </div>
             <span class="tabular-nums" style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-                ${filteredDirectory.length} Staff Account${filteredDirectory.length === 1 ? '' : 's'}
+                ${filteredDirectory.length} User Account${filteredDirectory.length === 1 ? '' : 's'}
             </span>
         </div>
         ${!filteredDirectory.length ? `
             <div style="padding: 20px;">
-                ${renderEmptyState('No matching staff login records', 'Adjust the status filter or search query to inspect staff posture.')}
+                ${renderEmptyState('No matching user session records', 'Adjust the status filter or search query to inspect user session posture.')}
             </div>
         ` : `
             <div style="overflow-x: auto;">
                 <table class="corp-table">
                     <thead>
                         <tr>
-                            <th>Staff Member</th>
-                            <th>Status</th>
-                            <th>Branch / Group</th>
-                            <th>Last Logged In</th>
-                            <th>Last IP Address</th>
-                            <th>Last Location</th>
-                            <th>Last Portal</th>
-                            <th style="text-align: right;">History</th>
+                            <th>User / Group &amp; Location</th>
+                            <th>Presence</th>
+                            <th>Active Portals</th>
+                            <th>Last Login &amp; Seen</th>
+                            <th>IP Address</th>
+                            <th>Location &amp; Device</th>
+                            <th style="text-align: right;">Logins / Fails</th>
+                            <th style="text-align: right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         ${filteredDirectory.map(u => {
                             const empId = u.employee_id || u.id || '';
                             const empName = u.employee_name || u.name || empId || 'Unknown';
-                            const activeCount = Number(u.active_session_count || 0);
-                            const isOnline = Boolean(u.is_online || activeCount > 0);
-                            const branchLabel = resolveBranchGroupLabel(u, unitMap, groupMap);
                             const safeEmpId = escapeHTML(empId);
+                            const safeEmpNameJs = escapeHTML(String(empName).replace(/'/g, "\\'"));
+                            const empActive = activeByEmp.get(empId) || [];
+                            const activeCount = Number(u.active_session_count || empActive.length || 0);
+                            const activePortals = Array.isArray(u.active_portals) && u.active_portals.length
+                                ? u.active_portals
+                                : [...new Set(empActive.map(s => s.target_portal || 'sales'))];
+                            const presence = u.presence || (activeCount > 0 ? 'ONLINE' : (u.last_login_at ? 'OFFLINE' : 'NEVER'));
+                            const branchLabel = resolveBranchGroupLabel(u, unitMap, groupMap);
+                            const isExpanded = Boolean(sessionsState.expandedEmpIds[empId]);
+                            const hasCoords = u.latitude != null && u.longitude != null && !Number.isNaN(Number(u.latitude)) && !Number.isNaN(Number(u.longitude));
+                            const mapUrl = hasCoords ? `https://maps.google.com/?q=${Number(u.latitude)},${Number(u.longitude)}` : '';
+                            const fails = Number(u.failed_logins_24h || 0);
 
-                            return `
+                            const mainRow = `
                                 <tr>
                                     <td>
-                                        <div style="font-weight: 600; color: var(--text-primary);">${escapeHTML(empName)}</div>
-                                        <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">
-                                            <span class="code-mono">${safeEmpId}</span> &middot; ${escapeHTML(u.role || 'Staff')}
+                                        <div style="display: flex; align-items: center; gap: 6px;">
+                                            ${activeCount > 0 ? `
+                                                <button type="button" class="session-expand-btn ${isExpanded ? 'open' : ''}" onclick="window.toggleUserSessionsExpand('${safeEmpId}')" title="${isExpanded ? 'Hide active sessions' : 'Expand active sessions'}">
+                                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                                                </button>
+                                            ` : `<span style="width:20px; display:inline-block;"></span>`}
+                                            <div>
+                                                <button type="button" class="session-user-link" onclick="window.openUserSessionHistory('${safeEmpId}', '${safeEmpNameJs}')" title="Open full session history">
+                                                    ${escapeHTML(empName)}
+                                                </button>
+                                                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">
+                                                    <span class="code-mono">${safeEmpId}</span> &middot; ${escapeHTML(u.role || 'Staff')} &middot; ${escapeHTML(u.group_name || branchLabel)}
+                                                </div>
+                                            </div>
                                         </div>
                                     </td>
-                                    <td>
-                                        ${isOnline ? `
-                                            <span class="status-badge badge-active tabular-nums">
-                                                <span class="session-dot online"></span>
-                                                Online Now${activeCount > 1 ? ` (${activeCount})` : ''}
-                                            </span>
-                                        ` : `
-                                            <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
-                                                <span class="session-dot offline"></span>
-                                                Offline
-                                            </span>
-                                        `}
-                                    </td>
-                                    <td style="font-size: 12.5px; color: var(--text-secondary);">${escapeHTML(branchLabel)}</td>
-                                    <td class="tabular-nums" style="font-size: 12px; color: ${u.last_login_at ? 'var(--text-primary)' : 'var(--text-muted)'}; white-space: nowrap;">
-                                        ${u.last_login_at ? escapeHTML(formatDateTime(u.last_login_at)) : 'Never Logged In'}
+                                    <td style="white-space: nowrap;">
+                                        ${renderPresenceBadge(presence, { count: activeCount, idleSeconds: u.idle_seconds, isLocked: u.is_locked })}
                                     </td>
                                     <td>
-                                        ${u.last_login_ip ? `<code class="code-mono" style="font-size: 12px; font-weight: 600; color: var(--text-primary);">${escapeHTML(u.last_login_ip)}</code>` : '<span style="color: var(--text-muted);">-</span>'}
+                                        <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                                            ${activePortals.length > 0
+                                                ? activePortals.map(p => renderPortalBadge(p)).join('')
+                                                : (u.last_login_portal ? `<span style="opacity:0.65;" title="Last portal used">${renderPortalBadge(u.last_login_portal)}</span>` : '<span style="color:var(--text-muted);">-</span>')}
+                                        </div>
                                     </td>
-                                    <td style="font-size: 12.5px; color: var(--text-secondary);">
-                                        ${u.last_login_location ? escapeHTML(u.last_login_location) : '<span style="color: var(--text-muted);">-</span>'}
+                                    <td class="tabular-nums" style="font-size: 12px; white-space: nowrap;">
+                                        <div style="color: ${u.last_login_at ? 'var(--text-primary)' : 'var(--text-muted)'}; font-weight: 600;">
+                                            ${u.last_login_at ? escapeHTML(formatRelativeTime(u.last_login_at)) : 'Never'}
+                                        </div>
+                                        <div style="font-size: 11px; color: var(--text-muted);">
+                                            ${u.last_login_at ? escapeHTML(formatDateTime(u.last_login_at)) : '-'}
+                                        </div>
                                     </td>
-                                    <td>
-                                        ${u.last_login_portal ? renderPortalBadge(u.last_login_portal) : '<span style="color: var(--text-muted);">-</span>'}
+                                    <td style="white-space: nowrap;">
+                                        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                                            ${renderIpWithCopy(u.last_login_ip)}
+                                            ${renderZoneBadge(u.network_zone)}
+                                        </div>
+                                    </td>
+                                    <td style="font-size: 12px; color: var(--text-secondary);">
+                                        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                                            <span>${escapeHTML(u.last_login_location || '-')}</span>
+                                            ${mapUrl ? `<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" style="font-size:11px; color:var(--accent); font-weight:600;">Map</a>` : ''}
+                                        </div>
+                                        ${u.last_device_label ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHTML(u.last_device_label)}</div>` : ''}
+                                    </td>
+                                    <td class="tabular-nums" style="text-align: right; font-size: 12px; white-space: nowrap;">
+                                        <span style="font-weight: 600; color: var(--text-primary);">${Number(u.total_logins || 0)}</span>
+                                        <span style="color: var(--text-muted);"> / </span>
+                                        <span style="font-weight: 700; color: ${fails > 0 ? 'var(--danger)' : 'var(--text-muted)'};">${fails}</span>
                                     </td>
                                     <td style="text-align: right; white-space: nowrap;">
-                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionHistory('${safeEmpId}', '${escapeHTML(empName.replace(/'/g, "\\'"))}')">
-                                            ${icons.activity} View History
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionHistory('${safeEmpId}', '${safeEmpNameJs}')" title="View complete session history">
+                                            ${icons.activity} History
                                         </button>
+                                        ${activeCount > 0 ? `
+                                            <button type="button" class="btn btn-sm btn-secondary" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); margin-left: 4px;" onclick="window.revokeAllUserSessions('${safeEmpId}', '${safeEmpNameJs}', ${activeCount})" title="Revoke active sessions (keeps your own current session)">
+                                                Revoke All
+                                            </button>
+                                        ` : ''}
                                     </td>
                                 </tr>
                             `;
+
+                            if (!isExpanded || empActive.length === 0) return mainRow;
+
+                            const subRow = `
+                                <tr class="session-expand-row">
+                                    <td colspan="8" style="padding: 10px 18px 14px 44px;">
+                                        <div class="session-subtable-wrap">
+                                            <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:8px;">
+                                                ${empActive.length} Active Session Token${empActive.length === 1 ? '' : 's'} for ${escapeHTML(empName)}
+                                            </div>
+                                            <table class="corp-table" style="font-size:12px;">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Presence</th>
+                                                        <th>Portal</th>
+                                                        <th>IP / Zone</th>
+                                                        <th>Location</th>
+                                                        <th>Device</th>
+                                                        <th>Logged In</th>
+                                                        <th>Last Seen</th>
+                                                        <th style="text-align:right;">Action</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    ${empActive.map(s => `
+                                                        <tr>
+                                                            <td>${renderPresenceBadge(s.presence || 'ONLINE', { idleSeconds: s.idle_seconds })} ${s.is_current_session ? '<span class="status-badge badge-active" style="font-size:10px; margin-left:4px;">You</span>' : ''}</td>
+                                                            <td>${renderPortalBadge(s.target_portal)}</td>
+                                                            <td><div style="display:flex; align-items:center; gap:5px;">${renderIpWithCopy(s.ip_address)} ${renderZoneBadge(s.network_zone)}</div></td>
+                                                            <td>${escapeHTML(s.location_label || '-')}</td>
+                                                            <td>${escapeHTML(s.device_label || '-')}</td>
+                                                            <td class="tabular-nums">${escapeHTML(formatDateTime(s.logged_in_at))}</td>
+                                                            <td class="tabular-nums">${escapeHTML(formatRelativeTime(s.last_seen_at))}</td>
+                                                            <td style="text-align:right;">
+                                                                <button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger); border-color:var(--danger-border);" onclick="window.revokeActiveSession('${escapeHTML(s.id)}', '${safeEmpNameJs}', ${Boolean(s.is_current_session)})">
+                                                                    Revoke
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    `).join('')}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                            return mainRow + subRow;
                         }).join('')}
                     </tbody>
                 </table>
@@ -667,8 +833,8 @@ const renderWorkspaceInnerHTML = () => {
                     ${icons.shield}
                 </div>
                 <div class="kpi-stamp-meta">
-                    <div class="kpi-stamp-val tabular-nums">${sessionsState.loading && !sessionsState.loaded ? '—' : kpis.activeSessions}</div>
-                    <div class="kpi-stamp-label">Active Sessions (${kpis.uniqueOnline} unique user${kpis.uniqueOnline === 1 ? '' : 's'} online)</div>
+                    <div class="kpi-stamp-val tabular-nums">${sessionsState.loading && !sessionsState.loaded ? '—' : `${kpis.onlineNow} Live`}</div>
+                    <div class="kpi-stamp-label">${kpis.activeSessions} token${kpis.activeSessions === 1 ? '' : 's'} (${kpis.idleCount} idle · ${kpis.staleCount} stale · ${kpis.uniqueOnline} user${kpis.uniqueOnline === 1 ? '' : 's'})</div>
                 </div>
             </div>
 
@@ -715,14 +881,14 @@ const renderWorkspaceInnerHTML = () => {
         <div class="filter-bar">
             <div class="filter-bar-left" style="gap: 10px;">
                 <div class="view-mode-toggle" role="tablist" aria-label="Session telemetry views">
-                    <button type="button" class="view-mode-btn ${viewTab === 'active' ? 'active' : ''}" onclick="window.setSessionsViewTab('active')">
-                        Active Sessions <span class="tabular-nums" style="opacity: 0.75;">(${filteredActive.length})</span>
-                    </button>
                     <button type="button" class="view-mode-btn ${viewTab === 'directory' ? 'active' : ''}" onclick="window.setSessionsViewTab('directory')">
-                        All Users Posture <span class="tabular-nums" style="opacity: 0.75;">(${filteredDirectory.length})</span>
+                        All Users <span class="tabular-nums" style="opacity: 0.75;">(${filteredDirectory.length})</span>
+                    </button>
+                    <button type="button" class="view-mode-btn ${viewTab === 'active' ? 'active' : ''}" onclick="window.setSessionsViewTab('active')">
+                        Active Tokens <span class="tabular-nums" style="opacity: 0.75;">(${filteredActive.length})</span>
                     </button>
                     <button type="button" class="view-mode-btn ${viewTab === 'events' ? 'active' : ''}" onclick="window.setSessionsViewTab('events')">
-                        Recent Auth Events <span class="tabular-nums" style="opacity: 0.75;">(${filteredEvents.length})</span>
+                        Auth Events <span class="tabular-nums" style="opacity: 0.75;">(${filteredEvents.length})</span>
                     </button>
                 </div>
 
@@ -817,6 +983,9 @@ export const renderSessionsTab = () => {
                     <p>Real-time user session visibility, client IP &amp; network zone posture, location telemetry, and remote session revocation across all portals.</p>
                 </div>
                 <div class="page-header-actions">
+                    <button type="button" class="btn btn-secondary" onclick="window.exportSessionsCSV()">
+                        ${icons.download} Export CSV
+                    </button>
                     <button type="button" class="btn btn-secondary" onclick="window.navigateTab('access')">
                         ${icons.access} Roles &amp; Access
                     </button>
@@ -853,6 +1022,78 @@ window.setSessionsDirectoryFilter = (filter) => {
 window.setSessionsSearchQuery = (val) => {
     sessionsState.searchQuery = val || '';
     updateSessionsDOM();
+};
+
+window.toggleUserSessionsExpand = (empId) => {
+    if (!empId) return;
+    sessionsState.expandedEmpIds[empId] = !sessionsState.expandedEmpIds[empId];
+    updateSessionsDOM();
+};
+
+window.copySessionIp = async (ip) => {
+    if (!ip) return;
+    try {
+        await navigator.clipboard.writeText(ip);
+        showToast(`Copied ${ip}`, 'success');
+    } catch (_) {
+        showToast(ip, 'info');
+    }
+};
+
+window.revokeAllUserSessions = async (employeeId, empName, count = 0) => {
+    if (!employeeId) return;
+    const msg = `Revoke all other active sessions for "${empName}" (${count} active)?\n\nYour own current console session will be preserved. All other JWT tokens will be blacklisted immediately.`;
+    if (!confirm(msg)) return;
+
+    showLoading(`Revoking sessions for ${empName}...`);
+    const url = `${API_BASE}/api/business/sessions/user/${encodeURIComponent(employeeId)}/revoke-all`;
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: getAuthHeaders('POST', url, JSON.stringify({ keep_current: true })),
+            body: JSON.stringify({ keep_current: true, reason: 'Admin bulk revoke' })
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast(payload.detail || 'Failed to revoke sessions', 'error');
+            return;
+        }
+        const revoked = payload?.data?.revoked_count ?? payload?.revoked_count ?? 0;
+        const kept = payload?.data?.kept_current ?? false;
+        showToast(`Revoked ${revoked} session${revoked === 1 ? '' : 's'} for ${empName}${kept ? ' (kept your current session)' : ''}`, 'success');
+        await fetchSessionsTelemetry(true);
+    } catch (_) {
+        showToast('Network error while revoking sessions', 'error');
+    } finally {
+        hideLoading();
+        if (window.currentTab === 'sessions') updateSessionsDOM();
+    }
+};
+
+window.exportSessionsCSV = () => {
+    const { filteredDirectory } = computeViewCollections();
+    if (!filteredDirectory.length) {
+        showToast('No user session rows to export', 'info');
+        return;
+    }
+    const headers = ['Employee ID', 'Name', 'Role', 'Group', 'Location', 'Presence', 'Active Sessions', 'Active Portals', 'Last Login', 'Last Seen', 'Last IP', 'Network Zone', 'Last Location', 'Device', 'Total Logins', 'Failed 24h', 'Locked'];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredDirectory.map(u => [
+        u.employee_id, u.employee_name, u.role, u.group_name || '', u.unit_display || '',
+        u.presence || '', u.active_session_count || 0, (u.active_portals || []).join(' | '),
+        u.last_login_at || '', u.last_seen_at || '', cleanIpDisplay(u.last_login_ip),
+        u.network_zone || '', u.last_login_location || '', u.last_device_label || '',
+        u.total_logins || 0, u.failed_logins_24h || 0, u.is_locked ? 'YES' : 'NO'
+    ].map(esc).join(','));
+    const csv = [headers.map(esc).join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `sri-nathi-user-sessions-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(`Exported ${filteredDirectory.length} user session record(s)`, 'success');
 };
 
 window.resetSessionsFilters = () => {

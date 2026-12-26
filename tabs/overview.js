@@ -227,7 +227,9 @@ export const renderOverviewTab = () => {
     const unsyncedCount = typeof window.getUnsyncedCount === 'function' ? Number(window.getUnsyncedCount() || 0) : 0;
     const totalSyncPending = offlineQueue.length + unsyncedCount;
 
-    const cachedSessionsSummary = overviewState.sessionsSummary || window._sessionsTelemetryCache?.data?.summary;
+    const cachedSessionsData = window._sessionsTelemetryCache?.data || {};
+    const userSessionRows = Array.isArray(cachedSessionsData.user_directory_logins) ? cachedSessionsData.user_directory_logins : [];
+    const cachedSessionsSummary = overviewState.sessionsSummary || cachedSessionsData.summary;
     const activeSessionsCount = cachedSessionsSummary?.currently_online_sessions ?? posture.active_sessions ?? null;
     const activeSessionsLabel = activeSessionsCount !== null ? `${Number(activeSessionsCount)}` : '—';
     const activeUnits = Number(posture.active_units ?? fleet.filter(f => f.active).length);
@@ -412,6 +414,76 @@ export const renderOverviewTab = () => {
                                 </button>
                             `).join('')}
                         </div>
+                    </div>
+                </div>
+
+                <!-- Users & Session Posture (col-span-12) -->
+                <div class="bento-card col-span-12">
+                    <div class="bento-card-header">
+                        <div>
+                            <h3>Users &amp; Last Login Posture</h3>
+                            <div class="bento-card-subtitle">Live presence, active portals, IP address, and location for every user</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.navigateTab('sessions')">
+                            ${icons.shield} Manage All Sessions &rarr;
+                        </button>
+                    </div>
+                    <div class="bento-card-body" style="padding: 0;">
+                        ${isInitialLoad ? `
+                            <div style="padding: 32px 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Loading user sessions...</div>
+                        ` : userSessionRows.length === 0 ? `
+                            <div style="padding: 18px 20px;">
+                                ${renderEmptyState('No User Session Data', 'User login telemetry will appear once accounts authenticate.')}
+                            </div>
+                        ` : `
+                            <div style="overflow-x: auto;">
+                                <table class="corp-table">
+                                    <thead>
+                                        <tr>
+                                            <th>User</th>
+                                            <th>Presence</th>
+                                            <th>Active Portals</th>
+                                            <th>Last IP &amp; Location</th>
+                                            <th>Last Logged In</th>
+                                            <th style="text-align: right;">History</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${userSessionRows.slice(0, 8).map(u => {
+                                            const empId = u.employee_id || u.id || '';
+                                            const empName = u.employee_name || u.name || empId;
+                                            const pres = String(u.presence || (u.is_online ? 'ONLINE' : (u.last_login_at ? 'OFFLINE' : 'NEVER'))).toUpperCase();
+                                            const badgeCls = pres === 'ONLINE' ? 'badge-active' : (pres === 'IDLE' ? 'badge-warning' : 'session-badge-stale');
+                                            const portals = Array.isArray(u.active_portals) && u.active_portals.length ? u.active_portals.join(', ') : (u.last_login_portal || '-');
+                                            return `
+                                                <tr>
+                                                    <td>
+                                                        <div style="font-weight: 600; color: var(--text-primary);">${escapeHTML(empName)}</div>
+                                                        <div style="font-size: 11px; color: var(--text-muted);"><span class="code-mono">${escapeHTML(empId)}</span> &middot; ${escapeHTML(u.group_name || u.unit_display || u.role || '')}</div>
+                                                    </td>
+                                                    <td>
+                                                        <span class="status-badge ${badgeCls} tabular-nums">
+                                                            ${escapeHTML(pres)}${u.active_session_count > 1 ? ` (${u.active_session_count})` : ''}
+                                                        </span>
+                                                    </td>
+                                                    <td style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(portals)}</td>
+                                                    <td style="font-size: 12px;">
+                                                        <code class="code-mono" style="font-weight: 600;">${escapeHTML(u.last_login_ip || '-')}</code>
+                                                        <div style="font-size: 11px; color: var(--text-muted);">${escapeHTML(u.last_login_location || '-')}</div>
+                                                    </td>
+                                                    <td class="tabular-nums" style="font-size: 12px; color: var(--text-muted); white-space: nowrap;">${u.last_login_at ? escapeHTML(formatDateTime(u.last_login_at)) : 'Never'}</td>
+                                                    <td style="text-align: right;">
+                                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionHistory && window.openUserSessionHistory('${escapeHTML(empId)}', '${escapeHTML(String(empName).replace(/'/g, "\\'"))}')">
+                                                            Details
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            `;
+                                        }).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        `}
                     </div>
                 </div>
 

@@ -365,7 +365,10 @@ export const renderAccessTab = () => {
                                             </span>
                                         </td>
                                         <td style="text-align: right; white-space: nowrap;">
-                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.resetStaffDevice('${safeEmpId}')" title="Unbind hardware terminal device">
+                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionHistory && window.openUserSessionHistory('${safeEmpId}', '${escapeHTML(String(emp.name || empId).replace(/'/g, "\\'"))}')" title="Inspect session & login history">
+                                                ${icons.shield} Sessions
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.resetStaffDevice('${safeEmpId}')" title="Unbind hardware terminal device">
                                                 ${icons.refresh} Reset Device Binding
                                             </button>
                                             <button type="button" class="btn btn-sm btn-secondary" style="color: ${isLocked ? 'var(--success-text)' : 'var(--warning-text)'}; margin-left: 4px;" onclick="window.toggleStaffLock('${safeEmpId}', ${!isLocked})">
