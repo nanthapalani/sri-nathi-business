@@ -16,7 +16,7 @@ import { initAuth } from './auth.js';
 import { initSync, syncBackend } from './sync.js';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=32';
+import { renderOverviewTab } from './tabs/overview.js?v=33';
 import { renderReportsTab } from './tabs/reports.js?v=32';
 import { renderPosTab } from './tabs/pos.js?v=32';
 import { renderBranchesTab } from './tabs/branches.js?v=33';

@@ -71,136 +71,6 @@ const getOfflineQueue = () => {
     }
 };
 
-const formatCompactINR = (val) => {
-    const num = Number(val || 0);
-    if (Math.abs(num) >= 10000000) return `₹${(num / 10000000).toFixed(1)}Cr`;
-    if (Math.abs(num) >= 100000) return `₹${(num / 100000).toFixed(1)}L`;
-    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)}k`;
-    return `₹${Math.round(num)}`;
-};
-
-const renderDeltaBadge = (delta) => {
-    const d = delta || { pct: 0, text: '0% flat', dir: 'neutral' };
-    const text = escapeHTML(d.text || '0% flat');
-    if (d.dir === 'up') {
-        return `<span class="status-badge badge-active tabular-nums">▲ ${text}</span>`;
-    }
-    if (d.dir === 'down') {
-        return `<span class="status-badge badge-danger tabular-nums">▼ ${text}</span>`;
-    }
-    return `<span class="status-badge tabular-nums" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">${text}</span>`;
-};
-
-const mountRevenueChart = () => {
-    const canvas = document.getElementById('overview-revenue-chart');
-    if (!canvas || typeof window.Chart !== 'function') return;
-
-    const existing = window.Chart.getChart(canvas);
-    if (existing) existing.destroy();
-
-    const buckets = overviewState.telemetry?.timeline?.buckets || [];
-    if (!buckets.length) return;
-
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    const currColor = isDark ? '#f59e0b' : '#b45309';
-    const currFill = isDark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(180, 83, 9, 0.10)';
-    const prevColor = isDark ? '#64748b' : '#94a3b8';
-    const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
-    const tickColor = isDark ? '#94a3b8' : '#64748b';
-
-    const rangeCfg = overviewState.telemetry?.rangeCfg || {};
-    const currLabel = rangeCfg.label || 'Current Period';
-    const prevLabel = rangeCfg.compareLabel
-        ? `Prior (${String(rangeCfg.compareLabel).replace(/^vs\s+/i, '')})`
-        : 'Prior Period';
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    new window.Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: buckets.map(b => b.label || ''),
-            datasets: [
-                {
-                    label: currLabel,
-                    data: buckets.map(b => Number(b.currRev || 0)),
-                    borderColor: currColor,
-                    backgroundColor: currFill,
-                    fill: true,
-                    tension: 0.35,
-                    borderWidth: 2.5,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    pointBackgroundColor: currColor
-                },
-                {
-                    label: prevLabel,
-                    data: buckets.map(b => Number(b.prevRev || 0)),
-                    borderColor: prevColor,
-                    backgroundColor: 'transparent',
-                    borderDash: [6, 4],
-                    fill: false,
-                    tension: 0.35,
-                    borderWidth: 2,
-                    pointRadius: 2,
-                    pointHoverRadius: 4,
-                    pointBackgroundColor: prevColor
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false
-            },
-            plugins: {
-                legend: {
-                    display: true,
-                    position: 'top',
-                    align: 'end',
-                    labels: {
-                        color: tickColor,
-                        usePointStyle: true,
-                        boxWidth: 8,
-                        font: { size: 11.5, weight: '600' }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: (context) => `${context.dataset.label}: ${formatINR(context.parsed.y || 0)}`,
-                        afterBody: (items) => {
-                            if (!items.length) return '';
-                            const idx = items[0].dataIndex;
-                            const b = buckets[idx];
-                            if (!b) return '';
-                            const mealPart = b.meal ? `${b.meal} · ` : '';
-                            return `${mealPart}${Number(b.currCnt || 0)} invoice${Number(b.currCnt || 0) === 1 ? '' : 's'}`;
-                        }
-                    }
-                }
-            },
-            scales: {
-                x: {
-                    grid: { display: false },
-                    ticks: { color: tickColor, font: { size: 11 } }
-                },
-                y: {
-                    beginAtZero: true,
-                    grid: { color: gridColor },
-                    ticks: {
-                        color: tickColor,
-                        font: { size: 11 },
-                        callback: (value) => formatCompactINR(value)
-                    }
-                }
-            }
-        }
-    });
-};
-
 export const refreshOverviewTelemetry = async (force = false) => {
     const scope = getScopeParams();
     const scopeKey = getScopeKey(scope);
@@ -564,17 +434,6 @@ export const renderOverviewTab = () => {
     const configState = overviewState.configState;
     const isInitialLoad = overviewState.loading && !telemetry;
 
-    const kpis = telemetry?.kpis || {
-        currRevenue: 0,
-        prevRevenue: 0,
-        currOrders: 0,
-        prevOrders: 0,
-        currAvg: 0,
-        prevAvg: 0,
-        revDelta: { pct: 0, text: '0% flat', dir: 'neutral' },
-        ordDelta: { pct: 0, text: '0% flat', dir: 'neutral' },
-        avgDelta: { pct: 0, text: '0% flat', dir: 'neutral' }
-    };
     const alerts = telemetry?.alerts || {
         lowStockCount: 0,
         activeCatering: 0,
@@ -583,7 +442,6 @@ export const renderOverviewTab = () => {
         lockedEmployees: 0,
         branchMonthlyTarget: 0
     };
-    const rangeCfg = telemetry?.rangeCfg || { label: scope.range.toUpperCase(), compareLabel: 'vs prior period' };
 
     const offlineQueue = getOfflineQueue();
     const unsyncedCount = typeof window.getUnsyncedCount === 'function' ? Number(window.getUnsyncedCount() || 0) : 0;
@@ -600,27 +458,18 @@ export const renderOverviewTab = () => {
         : 'Sessions & Logins';
     const postureLabel = posture
         ? `DB ${posture.db_latency_ms ?? '-'}ms · ${posture.online_registers ?? 0}/${posture.total_registers ?? 0} Registers`
-        : (overviewState.configNotice ? 'Sales Telemetry Active' : 'Telemetry Sync');
-
-    const target = Number(alerts.branchMonthlyTarget || 0);
-    const targetPct = target > 0 ? Math.min(999, Math.round((Number(kpis.currRevenue || 0) / target) * 100)) : 0;
+        : (overviewState.configNotice ? 'System Telemetry Active' : 'Telemetry Sync');
 
     const unitsList = telemetry?.units || getDB().units || [];
     const unitNameMap = new Map(unitsList.map(u => [u.id, u.name || u.id]));
     const recentFeed = telemetry?.recentFeed || [];
-
-    if (telemetry?.timeline?.buckets?.length) {
-        requestAnimationFrame(() => {
-            mountRevenueChart();
-        });
-    }
 
     return `
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Executive Administration Overview</h1>
-                    <p>${escapeHTML(telemetry?.scopeTitle || 'Consolidated Enterprise')} · ${escapeHTML(telemetry?.scopeSubtitle || 'Real-time PostgreSQL revenue, pacing, and operational telemetry.')}</p>
+                    <p>${escapeHTML(telemetry?.scopeTitle || 'Consolidated Enterprise')} · ${escapeHTML(telemetry?.scopeSubtitle || 'Real-time PostgreSQL system and operational telemetry.')}</p>
                 </div>
                 <div class="page-header-actions">
                     <span class="system-pulse-pill" title="PostgreSQL & register telemetry">
@@ -699,70 +548,8 @@ export const renderOverviewTab = () => {
 
             <!-- 12-Column Executive Bento Grid -->
             <div class="bento-grid">
-                <!-- Hero Revenue & Pacing Card (col-span-8) -->
-                <div class="bento-card col-span-8">
-                    <div class="bento-card-header">
-                        <div>
-                            <h3>Revenue & Pacing</h3>
-                            <div class="bento-card-subtitle">${escapeHTML(rangeCfg.label || '')} · ${escapeHTML(telemetry?.scopeTitle || 'Enterprise Scope')}</div>
-                        </div>
-                        <span class="status-badge ${overviewState.loading ? 'badge-warning' : 'badge-active'}">
-                            ${overviewState.loading ? 'Syncing...' : 'Live Ledger'}
-                        </span>
-                    </div>
-                    <div class="bento-card-body">
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-light);">
-                            <div>
-                                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Gross Revenue</div>
-                                <div class="tabular-nums" style="font-family: var(--font-heading); font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 4px 0 6px;">
-                                    ${isInitialLoad ? '—' : formatINR(kpis.currRevenue || 0)}
-                                </div>
-                                ${renderDeltaBadge(kpis.revDelta)}
-                            </div>
-
-                            <div>
-                                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Invoices</div>
-                                <div class="tabular-nums" style="font-family: var(--font-heading); font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 4px 0 6px;">
-                                    ${isInitialLoad ? '—' : Number(kpis.currOrders || 0).toLocaleString('en-IN')}
-                                </div>
-                                ${renderDeltaBadge(kpis.ordDelta)}
-                            </div>
-
-                            <div>
-                                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Avg Ticket</div>
-                                <div class="tabular-nums" style="font-family: var(--font-heading); font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 4px 0 6px;">
-                                    ${isInitialLoad ? '—' : formatINR(kpis.currAvg || 0)}
-                                </div>
-                                ${renderDeltaBadge(kpis.avgDelta)}
-                            </div>
-                        </div>
-
-                        <div style="position: relative; height: 240px; width: 100%; margin-top: 16px;">
-                            ${isInitialLoad
-                                ? `<div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 13px;">Loading sales timeline...</div>`
-                                : (telemetry?.timeline?.buckets?.length
-                                    ? `<canvas id="overview-revenue-chart"></canvas>`
-                                    : renderEmptyState('No timeline buckets', 'Revenue comparison curve will render when telemetry buckets load.'))}
-                        </div>
-
-                        <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-light); font-size: 12px; color: var(--text-muted); line-height: 1.55;">
-                            <div class="tabular-nums">
-                                Prior comparison (${escapeHTML(rangeCfg.compareLabel || 'vs prior period')}):
-                                <strong style="color: var(--text-secondary);">${formatINR(kpis.prevRevenue || 0)}</strong>
-                                across <strong style="color: var(--text-secondary);">${Number(kpis.prevOrders || 0)}</strong> invoices
-                                (Avg <strong style="color: var(--text-secondary);">${formatINR(kpis.prevAvg || 0)}</strong>).
-                            </div>
-                            <div class="tabular-nums">
-                                Monthly target pacing:
-                                <strong style="color: var(--text-secondary);">${target > 0 ? `${targetPct}% of ${formatINR(target)}` : 'No target configured for scope'}</strong>
-                                · Active network total: <strong style="color: var(--text-secondary);">${formatINR(telemetry?.totalNetworkRev || 0)}</strong>.
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Division & Branch Mix Card (col-span-4) -->
-                <div class="bento-card col-span-4">
+                <!-- Division & Branch Mix Card (col-span-12) -->
+                <div class="bento-card col-span-12">
                     <div class="bento-card-header" style="flex-wrap: wrap;">
                         <div>
                             <h3>Division & Branch Mix</h3>
