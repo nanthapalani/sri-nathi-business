@@ -1,5 +1,6 @@
 import { SecureAPIConnector } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     getIcons,
     showToast,
     showLoading,
@@ -7,7 +8,7 @@ import {
     renderEmptyState,
     escapeHTML,
     formatDateTime
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 export const renderArchiveTab = () => {
     const icons = getIcons();
@@ -18,7 +19,7 @@ export const renderArchiveTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Data Archive / Recycle Bin</h1>
+                    <h1>Data Archive / Recycle Bin ${infoIcon('Browse, restore, or permanently purge soft-deleted records.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" onclick="window.loadArchiveData()" class="btn btn-secondary">

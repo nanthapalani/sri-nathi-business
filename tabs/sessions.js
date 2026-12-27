@@ -1,5 +1,6 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     API_BASE,
     escapeHTML,
     formatDateTime,
@@ -9,7 +10,7 @@ import {
     showLoading,
     hideLoading,
     showToast
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const PORTAL_META = {
     ALL: { label: 'All Portals', badgeClass: 'portal-badge-slate' },
@@ -842,7 +843,7 @@ const renderWorkspaceInnerHTML = () => {
                 <div class="kpi-stamp-icon">${icons.users}</div>
                 <div class="kpi-stamp-meta">
                     <div class="kpi-stamp-val tabular-nums">${sessionsState.loading && !sessionsState.loaded ? '—' : kpis.loggedInToday}</div>
-                    <div class="kpi-stamp-label">Logged In Today</div>
+                    <div class="kpi-stamp-label">Logged In Today ${infoIcon('Distinct users who authenticated at least once today.')}</div>
                 </div>
             </div>
 
@@ -852,7 +853,7 @@ const renderWorkspaceInnerHTML = () => {
                 </div>
                 <div class="kpi-stamp-meta">
                     <div class="kpi-stamp-val tabular-nums">${sessionsState.loading && !sessionsState.loaded ? '—' : kpis.externalSessions}</div>
-                    <div class="kpi-stamp-label">External Network Sessions</div>
+                    <div class="kpi-stamp-label">External Network Sessions ${infoIcon('Active logins originating outside your private LAN subnet.')}</div>
                 </div>
             </div>
 
@@ -979,7 +980,7 @@ export const renderSessionsTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Sessions &amp; Logins Telemetry</h1>
+                    <h1>Sessions &amp; Logins Telemetry ${infoIcon('Live user presence, active JWT tokens, login IP/location, and revocation controls.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportSessionsCSV()">

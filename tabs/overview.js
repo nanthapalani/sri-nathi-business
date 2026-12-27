@@ -1,12 +1,13 @@
 import { SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     API_BASE,
     escapeHTML,
     formatDateTime,
     getIcons,
     renderEmptyState,
     showToast
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const overviewState = {
     loading: false,
@@ -276,7 +277,7 @@ export const renderOverviewTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>IT Operations Overview</h1>
+                    <h1>IT Operations Overview ${infoIcon('High-level health snapshot of backend services, fleet, and security posture.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <span class="system-pulse-pill" title="PostgreSQL & WebSocket sync status">
@@ -355,7 +356,7 @@ export const renderOverviewTab = () => {
                 <div class="bento-card col-span-7">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Platform Services Health</h3>
+                            <h3>Platform Services Health ${infoIcon('Live reachability of PostgreSQL, API gateway, WebSocket pool, and linked services.')}</h3>
                         </div>
                         <span class="status-badge ${overviewState.loading ? 'badge-warning' : 'badge-active'}">
                             ${overviewState.loading ? 'Probing...' : `${services.length} Service${services.length === 1 ? '' : 's'}`}
@@ -389,7 +390,7 @@ export const renderOverviewTab = () => {
                 <div class="bento-card col-span-5">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Action Queue</h3>
+                            <h3>Action Queue ${infoIcon('Operational items needing admin review such as unconfigured services or drift alerts.')}</h3>
                         </div>
                         <span class="status-badge ${totalSyncPending + inactiveUnitsCount > 0 ? 'badge-warning' : 'badge-active'} tabular-nums">
                             ${totalSyncPending + inactiveUnitsCount > 0 ? 'Review' : 'Clear'}
@@ -406,7 +407,7 @@ export const renderOverviewTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header">
                         <div>
-                            <h3>IT Administration Modules</h3>
+                            <h3>IT Administration Modules ${infoIcon('Quick launchers for every administrative console section.')}</h3>
                         </div>
                     </div>
                     <div class="bento-card-body">
@@ -430,7 +431,7 @@ export const renderOverviewTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Users &amp; Last Login Posture</h3>
+                            <h3>Users &amp; Last Login Posture ${infoIcon('Summary of active staff accounts and their most recent login activity.')}</h3>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.navigateTab('sessions')">
                             ${icons.shield} Manage All Sessions &rarr;
@@ -499,7 +500,7 @@ export const renderOverviewTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Recent Audit Events</h3>
+                            <h3>Recent Audit Events ${infoIcon('Latest security, login, and configuration changes recorded on the platform.')}</h3>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.navigateTab('activity')">
                             ${icons.activity} Full Audit Trail

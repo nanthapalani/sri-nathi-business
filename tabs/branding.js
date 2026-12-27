@@ -1,5 +1,5 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
-import { API_BASE, getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js';
+import { infoIcon, API_BASE, getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js?v=2';
 
 export const renderBrandingTab = () => {
     const icons = getIcons();
@@ -29,7 +29,7 @@ export const renderBrandingTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Corporate Brand &amp; Legal Profile</h1>
+                    <h1>Corporate Brand &amp; Legal Profile ${infoIcon('Global company identity and statutory numbers stored in business_settings.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-primary" onclick="window.saveBrandingSettings()">
@@ -42,7 +42,7 @@ export const renderBrandingTab = () => {
                 <!-- 1. Business Portfolio Info Card -->
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
-                        <h3>Business Profile Summary</h3>
+                        <h3>Business Profile Summary ${infoIcon('Snapshot of your active corporate display name and primary legal entity.')}</h3>
                         <span class="status-badge badge-active">Active Profile</span>
                     </div>
                     <div class="bento-card-body">
@@ -65,7 +65,7 @@ export const renderBrandingTab = () => {
                 <!-- 2. Compliance & Verification Status -->
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
-                        <h3>Compliance &amp; Identifier Status</h3>
+                        <h3>Compliance &amp; Identifier Status ${infoIcon('Format check confirming GSTIN (15 chars) and FSSAI (14 digits) validity.')}</h3>
                         <span class="status-badge ${badgeClass}">${badgeText}</span>
                     </div>
                     <div class="bento-card-body">
@@ -85,13 +85,13 @@ export const renderBrandingTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Legal Business Details</h3>
+                            <h3>Legal Business Details ${infoIcon('Master branding values used as defaults on printed receipts and reports.')}</h3>
                         </div>
                     </div>
                     <div class="bento-card-body">
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
-                                <div class="property-label">Brand / Display Name</div>
+                                <div class="property-label">Brand / Display Name ${infoIcon('Customer-facing brand name shown in headers and portals.')}</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-name" class="form-input" value="${escapeHTML(companyName)}">
@@ -100,7 +100,7 @@ export const renderBrandingTab = () => {
 
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
-                                <div class="property-label">Legal Registered Entity Name</div>
+                                <div class="property-label">Legal Registered Entity Name ${infoIcon('Official company name registered for tax and compliance filings.')}</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-legal" class="form-input" value="${escapeHTML(legalEntity)}" placeholder="">
@@ -109,7 +109,7 @@ export const renderBrandingTab = () => {
 
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
-                                <div class="property-label">Corporate Registered GSTIN</div>
+                                <div class="property-label">Corporate Registered GSTIN ${infoIcon('Default 15-character GSTIN when a branch has no override.')}</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-gstin" class="form-input code-mono" value="${escapeHTML(gstin)}" placeholder="Enter 15-digit GSTIN">
@@ -118,7 +118,7 @@ export const renderBrandingTab = () => {
 
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
-                                <div class="property-label">Central FSSAI License Number</div>
+                                <div class="property-label">Central FSSAI License Number ${infoIcon('Default 14-digit central FSSAI license printed on receipts.')}</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-fssai" class="form-input code-mono" value="${escapeHTML(fssai)}" placeholder="Enter 14-digit FSSAI number">
@@ -127,7 +127,7 @@ export const renderBrandingTab = () => {
 
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
-                                <div class="property-label">Primary Operating Currency</div>
+                                <div class="property-label">Primary Operating Currency ${infoIcon('Default currency format used for billing and financial summaries.')}</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-currency" class="form-input" value="${escapeHTML(currency)}" placeholder="INR (₹)">
@@ -136,7 +136,7 @@ export const renderBrandingTab = () => {
 
                         <div class="property-row" style="align-items: flex-start; flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
-                                <div class="property-label">Official Receipt Footer Text</div>
+                                <div class="property-label">Official Receipt Footer Text ${infoIcon('Closing line printed at the bottom of customer bills and invoices.')}</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <textarea id="brand-receipt-footer" class="form-input" rows="3">${escapeHTML(receiptFooter)}</textarea>

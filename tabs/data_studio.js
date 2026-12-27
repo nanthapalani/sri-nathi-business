@@ -1,4 +1,5 @@
 import {
+    infoIcon,
     getIcons,
     showToast,
     showLoading,
@@ -8,7 +9,7 @@ import {
     closeSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const STUDIO_TABLES = [
     { key: 'business_groups', label: 'Business Groups', schema: 'public' },
@@ -88,7 +89,7 @@ export const renderDataStudioTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Master Data Explorer</h1>
+                    <h1>Master Data Explorer ${infoIcon('Direct table viewer and safe editor for governance records in PostgreSQL.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportStudioTableCSV()">
@@ -371,7 +372,7 @@ window.openStudioInspector = (filteredIndex) => {
             </div>
 
             <div class="form-group" style="margin-top: 4px;">
-                <label class="form-label" style="font-size: 12px;">Raw JSON Payload</label>
+                <label class="form-label" style="font-size: 12px;">Raw JSON Payload ${infoIcon('Exact JSON fields that will be written to PostgreSQL on save.')}</label>
                 <textarea id="studio-drawer-json" class="form-input code-mono" rows="8" style="font-family: monospace; font-size: 12px;">${escapeHTML(jsonStr)}</textarea>
             </div>
         </div>
@@ -523,7 +524,7 @@ window.openStudioEditModal = (row) => {
                     Modify attributes for master ledger record <code>${escapeHTML(tableKey)}</code>. Changes synchronize across all sales units.
                 </p>
                 <div class="form-group" style="margin-bottom: 20px;">
-                    <label class="form-label">Record JSON Structure</label>
+                    <label class="form-label">Record JSON Structure ${infoIcon('Read-only preview of the full row payload stored in the database.')}</label>
                     <textarea id="studio-json-editor" class="form-input code-mono" rows="12" style="font-family: monospace; font-size: 12px;">${escapeHTML(jsonStr)}</textarea>
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 10px;">

@@ -1,5 +1,6 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     API_BASE,
     escapeHTML,
     formatDateTime,
@@ -10,7 +11,7 @@ import {
     showLoading,
     hideLoading,
     showToast
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const getState = () => {
     if (!window._integrationsHubState) {
@@ -430,7 +431,7 @@ const renderEmailRoutingSubTab = (st, icons) => {
             <div class="bento-card col-span-7">
                 <div class="bento-card-header">
                     <div>
-                        <h3>Microsoft 365 Shared Mailboxes (&ldquo;Send As&rdquo;)</h3>
+                        <h3>Microsoft 365 Shared Mailboxes (&ldquo;Send As&rdquo;) ${infoIcon('Sender aliases mapped to info@srinathi.in via Send-As permissions.')}</h3>
                     </div>
                     <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceConfigDrawer('smtp_email')">
                         ${icons.settings || icons.refresh} SMTP Settings
@@ -453,18 +454,18 @@ const renderEmailRoutingSubTab = (st, icons) => {
             <div class="bento-card col-span-5">
                 <div class="bento-card-header">
                     <div>
-                        <h3>Live Route Tester</h3>
+                        <h3>Live Route Tester ${infoIcon('Sends a real verification email through the chosen mailbox route.')}</h3>
                     </div>
                 </div>
                 <div class="bento-card-body">
                     <div class="form-group" style="margin-bottom: 12px;">
-                        <label class="form-label">Mailbox Route</label>
+                        <label class="form-label">Mailbox Route ${infoIcon('Which shared mailbox identity appears as the sender (From:).')}</label>
                         <select id="int-email-test-route" class="form-select" onchange="window.setEmailTestField('route', this.value)">
                             ${routes.map(r => `<option value="${r.key}" ${st.emailTestMailbox === r.key ? 'selected' : ''}>${escapeHTML(r.label)}</option>`).join('')}
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom: 14px;">
-                        <label class="form-label">Recipient Email</label>
+                        <label class="form-label">Recipient Email ${infoIcon('Destination email address that will receive the test message.')}</label>
                         <input id="int-email-test-to" type="email" class="form-input" placeholder="admin@srinathi.in" value="${escapeHTML(st.emailTestTo || '')}" oninput="window.setEmailTestField('to', this.value)">
                     </div>
                     <button type="button" class="btn btn-primary" style="width:100%;" onclick="window.dispatchEmailTest()">
@@ -487,7 +488,7 @@ const renderWebhookStudioSubTab = (st, icons) => {
         <div class="bento-card">
             <div class="bento-card-header" style="flex-wrap:wrap;">
                 <div>
-                    <h3>Outbound Webhook Rules</h3>
+                    <h3>Outbound Webhook Rules ${infoIcon('Event-driven HTTP callbacks pushed to external tools when events occur.')}</h3>
                 </div>
                 <button type="button" class="btn btn-primary" onclick="window.openWebhookRuleModal(null)">
                     + New Webhook Rule
@@ -582,7 +583,7 @@ const renderDeliveryLogsSubTab = (st, icons) => {
         <div class="bento-card">
             <div class="bento-card-header" style="flex-wrap:wrap;">
                 <div>
-                    <h3>Webhook Delivery Logs &amp; Replay</h3>
+                    <h3>Webhook Delivery Logs &amp; Replay ${infoIcon('History of webhook attempts with one-click retry for failed payloads.')}</h3>
                 </div>
                 <button type="button" class="btn btn-secondary" onclick="window.replayAllFailedWebhooks()">
                     ${icons.refresh} Replay Failed (24h)
@@ -673,7 +674,7 @@ export const renderIntegrationsTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Connected Services &amp; Gateways</h1>
+                    <h1>Connected Services &amp; Gateways ${infoIcon('Encrypted vault for third-party APIs, email routing, and outbound webhooks.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportRedactedIntegrations()" title="Download config without secrets">
@@ -694,14 +695,14 @@ export const renderIntegrationsTab = () => {
                     <div class="kpi-stamp-icon" style="${healthy === total && total > 0 ? 'background:var(--success-bg); color:var(--success); border-color:var(--success-border);' : ''}">${icons.integrations}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${healthy} / ${total || 6}</div>
-                        <div class="kpi-stamp-label">Services Healthy (Vault Encrypted)</div>
+                        <div class="kpi-stamp-label">Services Healthy (Vault Encrypted) ${infoIcon('Configured services that passed their latest live connectivity probe.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card" style="cursor:pointer;" onclick="window.setIntSubTab('email')">
                     <div class="kpi-stamp-icon">${icons.mail}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val">4 Routes</div>
-                        <div class="kpi-stamp-label">M365 Shared Mailboxes</div>
+                        <div class="kpi-stamp-label">M365 Shared Mailboxes ${infoIcon('Configured Microsoft 365 Send-As sender routes sharing one SMTP login.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card" style="cursor:pointer;" onclick="window.setIntSubTab('webhooks')">
@@ -715,7 +716,7 @@ export const renderIntegrationsTab = () => {
                     <div class="kpi-stamp-icon" style="${failedLogs > 0 ? 'background:var(--danger-bg); color:var(--danger); border-color:var(--danger-border);' : ''}">${icons.activity}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums" style="color:${failedLogs > 0 ? 'var(--danger)' : 'var(--text-primary)'};">${failedLogs} Failed</div>
-                        <div class="kpi-stamp-label">Delivery Failures (24h)</div>
+                        <div class="kpi-stamp-label">Delivery Failures (24h) ${infoIcon('Failed outbound webhook attempts recorded in the last 24 hours.')}</div>
                     </div>
                 </div>
             </div>
@@ -1052,34 +1053,34 @@ window.openWebhookRuleModal = (ruleId = null) => {
         'Configure event trigger, endpoint, retry policy, and HMAC signing',
         `
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Rule Name *</label>
+                <label class="form-label">Rule Name * ${infoIcon('Friendly label identifying this webhook subscription.')}</label>
                 <input id="wh-rule-name" class="form-input" value="${escapeHTML(existing?.name || '')}" placeholder="">
             </div>
             <div style="display:grid; grid-template-columns:1fr 120px; gap:10px; margin-bottom:12px;">
                 <div class="form-group">
-                    <label class="form-label">Event Type *</label>
+                    <label class="form-label">Event Type * ${infoIcon('Platform event that triggers this webhook POST request.')}</label>
                     <select id="wh-rule-event" class="form-select">
                         ${EVENT_TYPE_OPTIONS.map(ev => `<option value="${ev}" ${existing?.event_type === ev ? 'selected' : ''}>${ev}</option>`).join('')}
                     </select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Method</label>
+                    <label class="form-label">Method ${infoIcon('HTTP verb sent to the target endpoint (typically POST).')}</label>
                     <select id="wh-rule-method" class="form-select">
                         ${['POST','PUT','GET'].map(m => `<option value="${m}" ${(existing?.http_method || 'POST') === m ? 'selected' : ''}>${m}</option>`).join('')}
                     </select>
                 </div>
             </div>
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Endpoint URL (HTTPS recommended) *</label>
+                <label class="form-label">Endpoint URL (HTTPS recommended) * ${infoIcon('External HTTPS URL receiving the JSON event payload.')}</label>
                 <input id="wh-rule-url" class="form-input code-mono" value="${escapeHTML(existing?.endpoint_url || '')}" placeholder="https://hooks.example.com/sri-nathi">
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
                 <div class="form-group">
-                    <label class="form-label">Timeout (seconds)</label>
+                    <label class="form-label">Timeout (seconds) ${infoIcon('Maximum wait time before aborting an unresponsive webhook target.')}</label>
                     <input id="wh-rule-timeout" type="number" min="1" max="30" class="form-input" value="${existing?.timeout_seconds || 10}">
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Max Retries</label>
+                    <label class="form-label">Max Retries ${infoIcon('Automatic retry attempts if the remote endpoint fails or times out.')}</label>
                     <input id="wh-rule-retries" type="number" min="0" max="5" class="form-input" value="${existing?.retry_count ?? 3}">
                 </div>
             </div>
@@ -1088,7 +1089,7 @@ window.openWebhookRuleModal = (ruleId = null) => {
                 <input id="wh-rule-secret" type="password" class="form-input code-mono" placeholder="${existing?.has_signing_secret ? 'Leave blank to keep existing secret' : 'whsec_...'}" autocomplete="new-password">
             </div>
             <div class="form-group">
-                <label class="form-label">Custom Headers (optional JSON object)</label>
+                <label class="form-label">Custom Headers (optional JSON object) ${infoIcon('Extra HTTP headers (as JSON) attached to every delivery request.')}</label>
                 <textarea id="wh-rule-headers" class="form-input code-mono" rows="3" placeholder='{"X-Source": "sri-nathi"}'>${escapeHTML(JSON.stringify(headersObj, null, 2))}</textarea>
             </div>
         `,

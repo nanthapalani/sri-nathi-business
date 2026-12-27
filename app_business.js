@@ -11,23 +11,23 @@ import {
     closeSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from './utils.js';
+} from './utils.js?v=2';
 import { initAuth } from './auth.js?v=3';
 import { initSync, syncBackend } from './sync.js?v=4';
 import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=38';
-import { renderBranchesTab } from './tabs/branches.js?v=40';
-import { renderDevicesTab } from './tabs/devices.js?v=1';
-import { renderDataStudioTab } from './tabs/data_studio.js?v=35';
-import { renderAccessTab } from './tabs/access.js?v=43';
-import { renderSessionsTab } from './tabs/sessions.js?v=38';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=41';
-import { renderBrandingTab } from './tabs/branding.js?v=36';
-import { renderActivityTab } from './tabs/activity.js?v=35';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=39';
-import { renderArchiveTab } from './tabs/archive.js?v=35';
+import { renderOverviewTab } from './tabs/overview.js?v=39';
+import { renderBranchesTab } from './tabs/branches.js?v=41';
+import { renderDevicesTab } from './tabs/devices.js?v=2';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=36';
+import { renderAccessTab } from './tabs/access.js?v=44';
+import { renderSessionsTab } from './tabs/sessions.js?v=39';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=42';
+import { renderBrandingTab } from './tabs/branding.js?v=37';
+import { renderActivityTab } from './tabs/activity.js?v=36';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=40';
+import { renderArchiveTab } from './tabs/archive.js?v=36';
 
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE

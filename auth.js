@@ -1,4 +1,4 @@
-import { API_BASE } from './utils.js';
+import { API_BASE } from './utils.js?v=2';
 
 // Authentication Variables
 let tempLoginState = null;

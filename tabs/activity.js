@@ -1,12 +1,13 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     getIcons,
     formatDateTime,
     showToast,
     openSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const FILTER_CATEGORIES = [
     'ALL',
@@ -289,7 +290,7 @@ export const renderActivityTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>System Audit &amp; Activity Trail</h1>
+                    <h1>System Audit &amp; Activity Trail ${infoIcon('Immutable log of logins, configuration changes, and security events.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <span class="status-badge" style="background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">
@@ -332,7 +333,7 @@ export const renderActivityTab = () => {
             <div class="bento-card">
                 <div class="bento-card-header">
                     <div>
-                        <h3>Ledger Event Stream</h3>
+                        <h3>Ledger Event Stream ${infoIcon('Chronological feed filterable by category and search text.')}</h3>
                         <div id="activity-count-label" class="bento-card-subtitle">
                             Showing ${Math.min(filtered.length, 150)} of ${filtered.length} matching events
                         </div>

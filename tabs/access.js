@@ -1,5 +1,6 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     API_BASE,
     getIcons,
     formatDateTime,
@@ -9,7 +10,7 @@ import {
     showSuccessOverlay,
     renderEmptyState,
     escapeHTML
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 // ==========================================
 // MODULE STATE
@@ -649,7 +650,7 @@ export const renderAccessTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Users &amp; Permissions</h1>
+                    <h1>Users &amp; Permissions ${infoIcon('Manage staff accounts and granular per-user portal, module, and action toggles.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportAclFilteredCSV()">
@@ -669,35 +670,35 @@ export const renderAccessTab = () => {
                     <div class="monogram-badge badge-blue">${icons.access}</div>
                     <div>
                         <div class="metric-strip-val tabular-nums">${allUsers.length}</div>
-                        <div class="metric-strip-label">Total Users</div>
+                        <div class="metric-strip-label">Total Users ${infoIcon('All active employee accounts registered in PostgreSQL.')}</div>
                     </div>
                 </div>
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-green">${icons.check}</div>
                     <div>
                         <div class="metric-strip-val tabular-nums" style="color:var(--success);">${fullCnt}</div>
-                        <div class="metric-strip-label">Full Access</div>
+                        <div class="metric-strip-label">Full Access ${infoIcon('Users with unrestricted access across all portals and locations.')}</div>
                     </div>
                 </div>
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-orange">${icons.shield || icons.access}</div>
                     <div>
                         <div class="metric-strip-val tabular-nums">${customCnt}</div>
-                        <div class="metric-strip-label">Custom</div>
+                        <div class="metric-strip-label">Custom ${infoIcon('Users granted specific portal or module toggles instead of full access.')}</div>
                     </div>
                 </div>
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-purple">${icons.lock}</div>
                     <div>
                         <div class="metric-strip-val tabular-nums">${noneCnt}</div>
-                        <div class="metric-strip-label">No Access</div>
+                        <div class="metric-strip-label">No Access ${infoIcon('Users currently blocked from every portal and module.')}</div>
                     </div>
                 </div>
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-blue">${icons.filter}</div>
                     <div>
                         <div class="metric-strip-val tabular-nums">${filtered.length} / ${allUsers.length}</div>
-                        <div class="metric-strip-label">Showing</div>
+                        <div class="metric-strip-label">Showing ${infoIcon('Number of users matching the active search and column filters.')}</div>
                     </div>
                 </div>
             </div>
@@ -1155,16 +1156,16 @@ window.openAddStaffModal = () => {
     modalEl.innerHTML = `
         <div class="modal-card" onclick="event.stopPropagation()">
             <div class="modal-header">
-                <h3>Add Staff Member</h3>
+                <h3>Add Staff Member ${infoIcon('Creates a real employee account in PostgreSQL with hashed login credentials.')}</h3>
                 <button type="button" class="close-btn" onclick="window.closeModal()">✕</button>
             </div>
             <div class="modal-body" style="padding: 24px;">
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Full Name *</label>
+                    <label class="form-label">Full Name * ${infoIcon('Employee display name shown in headers, bills, and audit logs.')}</label>
                     <input type="text" id="staff-modal-name" class="form-input" placeholder="">
                 </div>
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Business Entity *</label>
+                    <label class="form-label">Business Entity * ${infoIcon('Parent Business Group for this user; Corporate Management locks full access.')}</label>
                     <select id="staff-modal-org" class="form-select" onchange="window.onStaffOrgChange()">
                         ${orgOptionsHtml}
                     </select>
@@ -1174,7 +1175,7 @@ window.openAddStaffModal = () => {
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Designation *</label>
+                        <label class="form-label">Designation * ${infoIcon('Job title label stored on the employee record.')}</label>
                         <select id="staff-modal-role" class="form-select">
                             <option value="Cashier">Cashier</option>
                             <option value="Branch Manager">Branch Manager</option>
@@ -1185,7 +1186,7 @@ window.openAddStaffModal = () => {
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Assigned Location *</label>
+                        <label class="form-label">Assigned Location * ${infoIcon('Default branch this staff member logs in under.')}</label>
                         <select id="staff-modal-unit" class="form-select">
                             ${branchUnits.length > 0 ? branchUnits.map(u => `<option value="${escapeHTML(u.id)}">${escapeHTML(u.name)}</option>`).join('') : `<option value="">No branch locations created yet</option>`}
                         </select>
@@ -1193,11 +1194,11 @@ window.openAddStaffModal = () => {
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Employee ID *</label>
+                        <label class="form-label">Employee ID * ${infoIcon('Unique login ID used on the sign-in screen.')}</label>
                         <input type="text" id="staff-modal-id" class="form-input code-mono" value="sn-${Date.now().toString().slice(-4)}">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Password *</label>
+                        <label class="form-label">Password * ${infoIcon('Initial sign-in password, stored securely using PBKDF2-SHA256 hashing.')}</label>
                         <input type="password" id="staff-modal-pass" class="form-input" value="" placeholder="Initial password">
                     </div>
                 </div>

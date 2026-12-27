@@ -1,5 +1,6 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     API_BASE,
     getIcons,
     formatDateTime,
@@ -10,7 +11,7 @@ import {
     closeSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const devState = {
     loading: false,
@@ -248,7 +249,7 @@ export const renderDevicesTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Devices &amp; MDM</h1>
+                    <h1>Devices &amp; MDM ${infoIcon('Managed POS desktops, phones, and tablets synced from ManageEngine Endpoint Central.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.navigateTab('integrations')">Settings</button>
@@ -262,28 +263,28 @@ export const renderDevicesTab = () => {
                     <div class="kpi-stamp-icon">${icons.server || icons.overview}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${s.total || 0}</div>
-                        <div class="kpi-stamp-label">Total Managed</div>
+                        <div class="kpi-stamp-label">Total Managed ${infoIcon('All desktop and mobile devices currently synced into Sri Nathi.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
                     <div class="kpi-stamp-icon" style="background:var(--success-bg);color:var(--success);border-color:var(--success-border);">${icons.check}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${s.online || 0}</div>
-                        <div class="kpi-stamp-label">Online Now</div>
+                        <div class="kpi-stamp-label">Online Now ${infoIcon('Devices actively checking in as online or enrolled.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
                     <div class="kpi-stamp-icon">${icons.shield}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums" style="color:${(s.patch_issues || 0) > 0 ? 'var(--warning-text)' : 'var(--text-primary)'};">${s.patch_issues || 0}</div>
-                        <div class="kpi-stamp-label">Patch Issues</div>
+                        <div class="kpi-stamp-label">Patch Issues ${infoIcon('Managed desktops reporting one or more missing OS/security patches.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
                     <div class="kpi-stamp-icon">${icons.branch}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${s.mobile_count || 0}</div>
-                        <div class="kpi-stamp-label">Mobile &amp; Tablets</div>
+                        <div class="kpi-stamp-label">Mobile &amp; Tablets ${infoIcon('Android and iOS devices managed through Endpoint Central MDM.')}</div>
                     </div>
                 </div>
             </div>
@@ -356,21 +357,21 @@ window.openDeviceMappingDrawer = (deviceId) => {
         '',
         `
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Location / Unit Code</label>
+                <label class="form-label">Location / Unit Code ${infoIcon('Physical Sri Nathi branch where this device is stationed.')}</label>
                 <select id="dev-map-unit" class="form-select">
                     <option value="">Unmapped</option>
                     ${units.map(u => `<option value="${escapeHTML(u.id)}" ${d.unit_id === u.id ? 'selected' : ''}>${escapeHTML(u.code || u.id)} · ${escapeHTML(u.name)}</option>`).join('')}
                 </select>
             </div>
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Assigned Staff ID</label>
+                <label class="form-label">Assigned Staff ID ${infoIcon('Employee responsible for this device (used for offboarding lock prompts).')}</label>
                 <input type="text" id="dev-map-emp" class="form-input code-mono" list="dev-emp-list" value="${escapeHTML(d.employee_id || '')}">
                 <datalist id="dev-emp-list">
                     ${emps.map(e => `<option value="${escapeHTML(e.id)}">${escapeHTML(e.name || e.id)}</option>`).join('')}
                 </datalist>
             </div>
             <div class="form-group">
-                <label class="form-label">Notes</label>
+                <label class="form-label">Notes ${infoIcon('Internal IT notes such as counter label, rack slot, or replacement status.')}</label>
                 <input type="text" id="dev-map-notes" class="form-input" value="${escapeHTML(d.notes || '')}">
             </div>
         `,

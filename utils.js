@@ -257,3 +257,73 @@ export const getIcons = () => ({
     percent: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"></line><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg>`,
     dollar: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>`
 });
+
+// ==========================================
+// CONTEXTUAL INFO ICON & FLOATING TOOLTIP
+// ==========================================
+export const infoIcon = (text) => {
+    const safe = escapeHTML(String(text || '').trim());
+    if (!safe) return '';
+    return `<span class="info-tip" tabindex="0" role="note" aria-label="${safe}" data-tip="${safe}">i</span>`;
+};
+window.infoIcon = infoIcon;
+
+const ensureFloatingTooltipEngine = () => {
+    if (window._snInfoTipBound || typeof document === 'undefined') return;
+    window._snInfoTipBound = true;
+
+    let tipEl = null;
+    const getTipEl = () => {
+        if (!tipEl || !document.body.contains(tipEl)) {
+            tipEl = document.createElement('div');
+            tipEl.id = 'sn-floating-tip';
+            tipEl.className = 'sn-floating-tip';
+            tipEl.setAttribute('role', 'tooltip');
+            document.body.appendChild(tipEl);
+        }
+        return tipEl;
+    };
+
+    const showTip = (target) => {
+        const text = target?.getAttribute('data-tip');
+        if (!text) return;
+        const el = getTipEl();
+        el.textContent = text;
+        el.classList.add('open');
+
+        const rect = target.getBoundingClientRect();
+        const tipRect = el.getBoundingClientRect();
+        const pad = 10;
+        let top = rect.top - tipRect.height - 8;
+        if (top < pad) {
+            top = rect.bottom + 8;
+        }
+        let left = rect.left + (rect.width / 2) - (tipRect.width / 2);
+        left = Math.max(pad, Math.min(left, window.innerWidth - tipRect.width - pad));
+        el.style.top = `${Math.round(top)}px`;
+        el.style.left = `${Math.round(left)}px`;
+    };
+
+    const hideTip = () => {
+        if (tipEl) tipEl.classList.remove('open');
+    };
+
+    document.addEventListener('mouseover', (e) => {
+        const target = e.target?.closest?.('.info-tip');
+        if (target) showTip(target);
+    });
+    document.addEventListener('mouseout', (e) => {
+        if (e.target?.closest?.('.info-tip')) hideTip();
+    });
+    document.addEventListener('focusin', (e) => {
+        const target = e.target?.closest?.('.info-tip');
+        if (target) showTip(target);
+    });
+    document.addEventListener('focusout', (e) => {
+        if (e.target?.closest?.('.info-tip')) hideTip();
+    });
+    document.addEventListener('scroll', hideTip, true);
+    window.addEventListener('resize', hideTip);
+};
+
+ensureFloatingTooltipEngine();

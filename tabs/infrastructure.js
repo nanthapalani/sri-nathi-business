@@ -1,4 +1,5 @@
 import {
+    infoIcon,
     getIcons,
     showToast,
     showLoading,
@@ -7,7 +8,7 @@ import {
     formatDateTime,
     renderEmptyState,
     escapeHTML
-} from '../utils.js';
+} from '../utils.js?v=2';
 import { getDB, SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=17';
 
 const infraQueueState = { count: 0, fetchedAt: 0, fetching: false };
@@ -550,7 +551,7 @@ export const renderInfrastructureTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>System Reliability &amp; Live Telemetry</h1>
+                    <h1>System Reliability &amp; Live Telemetry ${infoIcon('Real-time API/DB/uplink latency, server logs, backups, and maintenance tools.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.refreshInfrastructureTelemetry()">
@@ -582,7 +583,7 @@ export const renderInfrastructureTab = () => {
                         <div class="metric-strip-val" id="live-ws-val" style="color: var(--text-primary);">
                             ${latest?.ws_connections != null ? `${latest.ws_connections} Live` : '—'}
                         </div>
-                        <div class="metric-strip-label">Connected WS Terminals</div>
+                        <div class="metric-strip-label">Connected WS Terminals ${infoIcon('Active WebSocket client connections receiving real-time sync updates.')}</div>
                     </div>
                 </div>
 
@@ -592,7 +593,7 @@ export const renderInfrastructureTab = () => {
                         <div class="metric-strip-val" id="live-queue-val" style="color: ${offlineQueueCount > 0 ? 'var(--warning)' : 'var(--success)'};">
                             ${offlineQueueCount} Pending
                         </div>
-                        <div class="metric-strip-label">Offline Sync Queue</div>
+                        <div class="metric-strip-label">Offline Sync Queue ${infoIcon('Pending browser mutations waiting to sync back to the server.')}</div>
                     </div>
                 </div>
 
@@ -602,7 +603,7 @@ export const renderInfrastructureTab = () => {
                         <div class="metric-strip-val" style="color: var(--text-primary);">
                             ${escapeHTML(registersDisplay)}
                         </div>
-                        <div class="metric-strip-label">Active POS Registers</div>
+                        <div class="metric-strip-label">Active POS Registers ${infoIcon('Registered operational POS terminals currently online.')}</div>
                     </div>
                 </div>
 
@@ -612,7 +613,7 @@ export const renderInfrastructureTab = () => {
                         <div class="metric-strip-val" style="color: var(--text-primary);">
                             ${escapeHTML(totalRecordsDisplay)}
                         </div>
-                        <div class="metric-strip-label">Master Ledger Volume</div>
+                        <div class="metric-strip-label">Master Ledger Volume ${infoIcon('Total row count across core database tables.')}</div>
                     </div>
                 </div>
             </div>
@@ -622,7 +623,7 @@ export const renderInfrastructureTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                            <h3>Live Backend Server Console</h3>
+                            <h3>Live Backend Server Console ${infoIcon('Real-time stream of FastAPI/uvicorn logs with level filter and search.')}</h3>
                             <span id="backend-console-pid" class="status-badge badge-active code-mono">${window._backendLogPid ? `Running · PID ${escapeHTML(String(window._backendLogPid))}` : 'PID —'}</span>
                             <span id="backend-console-live-pill" class="system-pulse-pill" style="opacity: ${window._backendLogAuto === false ? '0.45' : '1'};"><span class="pulse-indicator"></span> Auto 3s</span>
                         </div>
@@ -664,7 +665,7 @@ export const renderInfrastructureTab = () => {
                 <div class="bento-card col-span-8">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Backend Subsystem Probes</h3>
+                            <h3>Backend Subsystem Probes ${infoIcon('Health checks for PostgreSQL, API responsiveness, and internet anchor.')}</h3>
                         </div>
                     </div>
                     <div class="bento-card-body">
@@ -698,7 +699,7 @@ export const renderInfrastructureTab = () => {
                 <div class="bento-card col-span-4">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Compliance Exposure Score</h3>
+                            <h3>Compliance Exposure Score ${infoIcon('Live posture score based on security, backup, and configuration checks.')}</h3>
                         </div>
                         ${compRisk ? `<span class="status-badge ${compRisk.badge}">${escapeHTML(compRisk.label)}</span>` : `<span class="status-badge badge-warning">${state.complianceLoaded ? 'Unavailable' : 'Checking...'}</span>`}
                     </div>
@@ -763,7 +764,7 @@ export const renderInfrastructureTab = () => {
                 <div class="bento-card col-span-8">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Branch Fleet &amp; Terminal Connectivity</h3>
+                            <h3>Branch Fleet &amp; Terminal Connectivity ${infoIcon('Live operational status of registered branch locations.')}</h3>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.syncAllUnits()">
                             ${icons.refresh} Verify Fleet
@@ -838,7 +839,7 @@ export const renderInfrastructureTab = () => {
                 <!-- Maintenance Routines -->
                 <div class="bento-card col-span-4">
                     <div class="bento-card-header">
-                        <h3>Maintenance Routines</h3>
+                        <h3>Maintenance Routines ${infoIcon('Real PostgreSQL tools for ANALYZE optimization and expired session cleanup.')}</h3>
                         <span class="status-badge badge-active"><span class="pulse-indicator"></span> Ready</span>
                     </div>
                     <div class="bento-card-body" style="display: flex; flex-direction: column; gap: 12px;">
@@ -876,7 +877,7 @@ export const renderInfrastructureTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Disaster Recovery &amp; Enterprise Snapshots</h3>
+                            <h3>Disaster Recovery &amp; Enterprise Snapshots ${infoIcon('Generate and download gzip-compressed pg_dump database backups.')}</h3>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" onclick="window.triggerLiveBackup()">
                             ${icons.plus} New Snapshot Backup
@@ -930,7 +931,7 @@ export const renderInfrastructureTab = () => {
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
                         <div style="display: flex; align-items: center; gap: 12px;">
-                            <h3>Platform Activity &amp; Diagnostic Stream</h3>
+                            <h3>Platform Activity &amp; Diagnostic Stream ${infoIcon('Recent administrative and backend diagnostic events.')}</h3>
                             <span class="system-pulse-pill"><span class="pulse-indicator"></span> Live Stream</span>
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">

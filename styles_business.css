@@ -4228,3 +4228,60 @@ button.system-pulse-pill:hover {
   color: var(--text-secondary);
   cursor: pointer;
 }
+
+/* ==========================================
+   CONTEXTUAL INFO ICON & FLOATING TOOLTIP
+   ========================================== */
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: var(--text-muted);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  text-transform: none;
+  letter-spacing: 0;
+  vertical-align: middle;
+  cursor: help;
+  flex-shrink: 0;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.info-tip:hover,
+.info-tip:focus-visible {
+  color: var(--accent, #22c55e);
+  border-color: var(--accent, #22c55e);
+  background: rgba(34, 197, 94, 0.1);
+  outline: none;
+}
+.sn-floating-tip {
+  position: fixed;
+  z-index: 99999;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.42;
+  letter-spacing: 0;
+  text-transform: none;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.1s ease, transform 0.1s ease;
+}
+.sn-floating-tip.open {
+  opacity: 1;
+  transform: translateY(0);
+}

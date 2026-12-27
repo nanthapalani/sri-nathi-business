@@ -1,5 +1,6 @@
 import { getDB, saveDB, SecureAPIConnector, LAST_SYNC_STATE } from '/shared/db.js?v=17';
 import {
+    infoIcon,
     getIcons,
     showToast,
     showLoading,
@@ -10,7 +11,7 @@ import {
     renderEmptyState,
     escapeHTML,
     formatDateTime
-} from '../utils.js';
+} from '../utils.js?v=2';
 
 const FALLBACK_GROUPS = [];
 
@@ -313,7 +314,7 @@ export const renderBranchesTab = () => {
         <div class="content-wrapper">
             <div class="page-header-block">
                 <div class="page-title-text">
-                    <h1>Business Group &amp; Location</h1>
+                    <h1>Business Group &amp; Location ${infoIcon('Master registry of parent corporate/operating groups and physical unit locations.')}</h1>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.fetchBranchesFleetData(true)">
@@ -352,21 +353,21 @@ export const renderBranchesTab = () => {
                     <div class="kpi-stamp-icon">${icons.overview}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${activeGroupsCount} / ${groups.length}</div>
-                        <div class="kpi-stamp-label">Total Business Groups</div>
+                        <div class="kpi-stamp-label">Total Business Groups ${infoIcon('Active business groups out of all non-deleted groups in the registry.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
                     <div class="kpi-stamp-icon" style="background: var(--success-bg); color: var(--success); border-color: var(--success-border);">${icons.branch}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${operationalCount} / ${allUnits.length}</div>
-                        <div class="kpi-stamp-label">Active Locations (Excl. MGMT)</div>
+                        <div class="kpi-stamp-label">Active Locations (Excl. MGMT) ${infoIcon('Operational physical outlets (internal Corporate Management row is excluded).')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
                     <div class="kpi-stamp-icon">${icons.billing}</div>
                     <div class="kpi-stamp-meta">
                         <div class="kpi-stamp-val tabular-nums">${kudaguCount} <span style="font-size: 13px; font-weight: 600; color: var(--text-muted);">· ${cateringAddonCount} Cat</span></div>
-                        <div class="kpi-stamp-label">Kudagu Co-Located / Add-Ons</div>
+                        <div class="kpi-stamp-label">Kudagu Co-Located / Add-Ons ${infoIcon('Count of locations running Kudagu coffee counter or Catering add-on modules.')}</div>
                     </div>
                 </div>
                 <div class="kpi-stamp-card">
@@ -375,7 +376,7 @@ export const renderBranchesTab = () => {
                         <div class="kpi-stamp-val tabular-nums" style="color: ${driftedBranches.length > 0 ? 'var(--warning-text)' : 'var(--success-text)'};">
                             ${totalActivePos} POS · ${driftedBranches.length > 0 ? `${driftedBranches.length} Drift` : 'Aligned'}
                         </div>
-                        <div class="kpi-stamp-label">Active POS Registers / Fleet Drift</div>
+                        <div class="kpi-stamp-label">Active POS Registers / Fleet Drift ${infoIcon('Total live POS terminals and number of branches differing from the golden profile.')}</div>
                     </div>
                 </div>
             </div>
@@ -383,7 +384,7 @@ export const renderBranchesTab = () => {
             <!-- SECTION 1: BUSINESS GROUPS DIRECTORY -->
             <div class="section-toolbar-header">
                 <div class="section-toolbar-title">
-                    <h2>Business Groups Directory</h2>
+                    <h2>Business Groups Directory ${infoIcon('Top-level legal or operating entities that group your physical locations together.')}</h2>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <button type="button" class="pill-btn ${activeGroupFilter === 'ALL' ? 'active' : ''}" onclick="window.setBranchesGroupFilter('ALL')">
@@ -816,7 +817,7 @@ export const renderBranchesTab = () => {
             <div class="bento-card" style="margin-bottom: 24px;">
                 <div class="bento-card-header">
                     <div>
-                        <h3>Live Location Telemetry &amp; Heartbeat Strip</h3>
+                        <h3>Live Location Telemetry &amp; Heartbeat Strip ${infoIcon('Real-time online/offline status of each registered location.')}</h3>
                     </div>
                     <span class="status-badge ${operationalCount > 0 ? 'badge-active' : 'badge-warning'}">
                         <span class="pulse-indicator"></span>
@@ -846,7 +847,7 @@ export const renderBranchesTab = () => {
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Fleet Golden Profile &amp; Config Drift</h3>
+                            <h3>Fleet Golden Profile &amp; Config Drift ${infoIcon('Baseline configuration snapshot used to detect settings drift across branches.')}</h3>
                         </div>
                         <div style="display: flex; gap: 6px;">
                             <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectGoldenProfile()">
@@ -921,7 +922,7 @@ export const renderBranchesTab = () => {
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Feature Flags Matrix</h3>
+                            <h3>Feature Flags Matrix ${infoIcon('Central switches to enable or stage features across selected branches.')}</h3>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.openFeatureFlagsDrawer()">
                             ${icons.externalLink} Drawer View
@@ -1241,22 +1242,22 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                 <input type="hidden" id="group-id" value="${escapeHTML(data.id || '')}">
                 <div style="display: grid; grid-template-columns: 1fr 160px; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Business Group Name *</label>
+                        <label class="form-label">Business Group Name * ${infoIcon('Full display name of the operating division or holding company.')}</label>
                         <input type="text" id="group-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Group Code *</label>
+                        <label class="form-label">Group Code * ${infoIcon('Short unique uppercase code used for badges, filters, API scoping, and parent linking.')}</label>
                         <input type="text" id="group-code" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.code || '')}" placeholder="" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, '')">
                     </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Short Display Name</label>
+                        <label class="form-label">Short Display Name ${infoIcon('Compact label shown in narrow pills, dropdowns, and mobile views.')}</label>
                         <input type="text" id="group-short-name" class="form-input" value="${escapeHTML(data.short_name || '')}" placeholder="">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Group Classification</label>
+                        <label class="form-label">Group Classification ${infoIcon('Operating format of this group (Dine-In Unit, Satellite Branch, Catering Unit, or Cafe).')}</label>
                         <select id="group-type" class="form-select">
                             <option value="DINE_IN_UNIT" ${gType === 'DINE_IN_UNIT' ? 'selected' : ''}>Dine-In Unit</option>
                             <option value="SATELLITE_BRANCH" ${gType === 'SATELLITE_BRANCH' ? 'selected' : ''}>Satellite Branch</option>
@@ -1268,17 +1269,17 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                 </div>
 
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Legal Entity Name</label>
+                    <label class="form-label">Legal Entity Name ${infoIcon('Registered legal company name printed on invoices and statutory reports.')}</label>
                     <input type="text" id="group-legal-entity" class="form-input" value="${escapeHTML(data.legal_entity || '')}" placeholder="">
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Default Bill Prefix</label>
+                        <label class="form-label">Default Bill Prefix ${infoIcon('Starting characters automatically applied to invoice numbers for child locations.')}</label>
                         <input type="text" id="group-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.default_bill_prefix || '')}" placeholder="" oninput="this.value = this.value.toUpperCase()">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Group GSTIN</label>
+                        <label class="form-label">Group GSTIN ${infoIcon('Shared 15-character GST registration number if all child locations bill under one GSTIN.')}</label>
                         <input type="text" id="group-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="Optional">
                     </div>
                 </div>
@@ -1513,18 +1514,18 @@ window.openBranchModal = (mode, branchData = null) => {
             <div class="modal-body modal-body-scroll" style="padding: 24px;">
                 <div style="display: grid; grid-template-columns: 160px 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Unit Code *</label>
+                        <label class="form-label">Unit Code * ${infoIcon('Short unique branch identifier used across bills, staff mapping, reports, and filters.')}</label>
                         <input type="text" id="branch-unit-code" class="form-input code-mono" style="text-transform: uppercase; font-weight: 700;" value="${escapeHTML(dUnitCode)}" placeholder="" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, ''); window.validateBranchUnitCode(this.value, '${escapeHTML(data.id || '')}')">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Location Name *</label>
+                        <label class="form-label">Location Name * ${infoIcon('Human-readable branch name shown in dropdowns, receipts, and reports.')}</label>
                         <input type="text" id="branch-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="">
                     </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Parent Business Group *</label>
+                        <label class="form-label">Parent Business Group * ${infoIcon('The Business Group this physical branch belongs under.')}</label>
                         <select id="branch-group-id" class="form-select" onchange="window.onBranchGroupChange(this.value)">
                             ${selectableGroups.map(g => `
                                 <option value="${escapeHTML(g.id)}" ${dGroupId === g.id || dGroupId === g.code ? 'selected' : ''}>
@@ -1534,22 +1535,22 @@ window.openBranchModal = (mode, branchData = null) => {
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Internal Unit ID *</label>
+                        <label class="form-label">Internal Unit ID * ${infoIcon('Permanent lowercase database key linked to orders, staff, and audit logs.')}</label>
                         <input type="text" id="branch-id" class="form-input code-mono" value="${escapeHTML(data.id || '')}" placeholder="" ${isEdit ? 'disabled' : ''} oninput="this.dataset.manualEdit='1'">
                     </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 140px 1fr 160px; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Bill Prefix *</label>
+                        <label class="form-label">Bill Prefix * ${infoIcon('Invoice numbering prefix specifically for this branch (overrides group default).')}</label>
                         <input type="text" id="branch-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(dBillPrefix)}" placeholder="SNR-" oninput="this.value = this.value.toUpperCase()">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Legal Entity</label>
+                        <label class="form-label">Legal Entity ${infoIcon('Legal entity printed on bills issued from this branch.')}</label>
                         <input type="text" id="branch-legal-entity" class="form-input" value="${escapeHTML(dLegalEntity)}" placeholder="Auto-filled from group">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Location Type</label>
+                        <label class="form-label">Location Type ${infoIcon('Operational role of the site (branch, kitchen, counter, etc.).')}</label>
                         <select id="branch-location-type" class="form-select">
                             <option value="BRANCH" ${dLocationType === 'BRANCH' ? 'selected' : ''}>Branch</option>
                             <option value="OUTLET" ${dLocationType === 'OUTLET' ? 'selected' : ''}>Outlet</option>
@@ -1563,16 +1564,16 @@ window.openBranchModal = (mode, branchData = null) => {
                 <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 14px;">
                     <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">Co-Located Kudagu Mapping &amp; Date Track</div>
                     <div class="form-group" style="margin-bottom: 10px;">
-                        <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code *</label>
+                        <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code * ${infoIcon('Sub-unit code linking a co-located Kudagu coffee counter at this branch.')}</label>
                         <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="">
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                         <div class="form-group" style="margin-bottom: 0;">
-                            <label class="form-label" style="font-size: 11px;">Operating Start Date *</label>
+                            <label class="form-label" style="font-size: 11px;">Operating Start Date * ${infoIcon('Date this branch began live operations for reporting cutoffs.')}</label>
                             <input type="date" id="branch-date-start" class="form-input" value="${escapeHTML(dStart)}">
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
-                            <label class="form-label" style="font-size: 11px;">Operating End Date</label>
+                            <label class="form-label" style="font-size: 11px;">Operating End Date ${infoIcon('Optional closure date; leave empty while the branch remains active.')}</label>
                             <input type="date" id="branch-date-end" class="form-input" value="${escapeHTML(dEnd)}">
                         </div>
                     </div>
@@ -1593,32 +1594,32 @@ window.openBranchModal = (mode, branchData = null) => {
                 </div>
 
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Full Street Address</label>
+                    <label class="form-label">Full Street Address ${infoIcon('Complete physical address printed on invoices and delivery documents.')}</label>
                     <textarea id="branch-address" class="form-input" rows="2" placeholder="Full postal address">${escapeHTML(data.address || '')}</textarea>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">GSTIN Number</label>
+                        <label class="form-label">GSTIN Number ${infoIcon('Branch-specific 15-character GST tax registration number.')}</label>
                         <input type="text" id="branch-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">FSSAI License No</label>
+                        <label class="form-label">FSSAI License No ${infoIcon('14-digit food safety license number printed on customer receipts.')}</label>
                         <input type="text" id="branch-fssai" class="form-input code-mono" value="${escapeHTML(data.fssai || '')}" placeholder="14-digit FSSAI number">
                     </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-bottom: 24px;">
                     <div class="form-group">
-                        <label class="form-label">Phone Contact</label>
+                        <label class="form-label">Phone Contact ${infoIcon('Primary branch contact number displayed on bills and alerts.')}</label>
                         <input type="text" id="branch-phone" class="form-input" value="${escapeHTML(data.phone || '')}" placeholder="Contact phone">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Table Count</label>
+                        <label class="form-label">Table Count ${infoIcon('Number of dine-in tables configured for POS floor management.')}</label>
                         <input type="number" id="branch-tables" class="form-input" value="${escapeHTML(data.tableCount || data.table_count || 12)}">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Geofence (Meters)</label>
+                        <label class="form-label">Geofence (Meters) ${infoIcon('Allowed GPS radius for staff attendance punches at this branch.')}</label>
                         <input type="number" id="branch-geofence" class="form-input" value="${escapeHTML(data.geofenceRadius || data.geofence_radius || 150)}">
                     </div>
                 </div>
@@ -1800,7 +1801,7 @@ window.openEditGovernanceModal = ({ entityType, entityId, entityLabel, endpoint,
                 </div>
 
                 <div class="form-group" style="margin-bottom: 20px;">
-                    <label class="form-label">Change Note / Reason (Optional)</label>
+                    <label class="form-label">Change Note / Reason (Optional) ${infoIcon('Audit justification saved alongside this edit in the change history log.')}</label>
                     <input type="text" id="gov-reason" class="form-input" placeholder="">
                 </div>
 
@@ -2100,7 +2101,7 @@ window.openDateTrackModal = (unitId) => {
                 </p>
 
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label" style="font-weight: 600;">Operating Start Date *</label>
+                    <label class="form-label" style="font-weight: 600;">Operating Start Date * ${infoIcon('Date this branch began live operations for reporting cutoffs.')}</label>
                     <div style="display: flex; gap: 8px;">
                         <input type="date" id="track-date-start" class="form-input" value="${escapeHTML(unit.operating_start_date || unit.operatingStartDate || '2024-01-01')}" style="flex: 1;">
                         <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('track-date-start').value='${todayStr}'">Set Today</button>
@@ -2108,7 +2109,7 @@ window.openDateTrackModal = (unitId) => {
                 </div>
 
                 <div class="form-group" style="margin-bottom: 18px;">
-                    <label class="form-label" style="font-weight: 600;">Operating End Date (Leave empty if Active)</label>
+                    <label class="form-label" style="font-weight: 600;">Operating End Date (Leave empty if Active) ${infoIcon('Optional closure date; leave empty while the branch remains active.')}</label>
                     <div style="display: flex; gap: 8px;">
                         <input type="date" id="track-date-end" class="form-input" value="${escapeHTML(unit.operating_end_date || unit.operatingEndDate || '')}" style="flex: 1;">
                         <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('track-date-end').value='${todayStr}'">End Today</button>
