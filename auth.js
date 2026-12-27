@@ -194,6 +194,76 @@ window.submitNewPassword = async () => {
     }
 };
 
+const showFirstSignInPasswordChange = () => {
+    ['login-container', 'otp-container', 'forgot-password-container', 'reset-password-container'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+    const el = document.getElementById('change-password-container');
+    if (el) el.style.display = 'flex';
+    const err = document.getElementById('change-pwd-error');
+    if (err) err.innerText = '';
+    const cur = document.getElementById('change-pwd-current');
+    if (cur) cur.focus();
+};
+
+window.submitFirstSignInPasswordChange = async () => {
+    const currentPassword = document.getElementById('change-pwd-current')?.value || '';
+    const newPassword = document.getElementById('change-pwd-new')?.value || '';
+    const confirmPassword = document.getElementById('change-pwd-confirm')?.value || '';
+    const errorEl = document.getElementById('change-pwd-error');
+    const btn = document.getElementById('change-pwd-btn');
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+        if (errorEl) errorEl.innerText = 'All password fields are required';
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        if (errorEl) errorEl.innerText = 'New passwords do not match';
+        return;
+    }
+    if (newPassword.length < 8) {
+        if (errorEl) errorEl.innerText = 'New password must be at least 8 characters';
+        return;
+    }
+
+    if (errorEl) errorEl.innerText = '';
+    if (btn) { btn.innerText = 'UPDATING...'; btn.disabled = true; }
+    try {
+        const token = localStorage.getItem('sri_nathi_jwt_token') || '';
+        const res = await fetch(`${API_BASE}/api/auth/change-password`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ currentPassword, newPassword }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            if (errorEl) errorEl.innerText = data.detail || 'Failed to update password';
+            return;
+        }
+        try {
+            const cached = JSON.parse(localStorage.getItem('sri_nathi_session_user') || '{}');
+            cached.mustChangePassword = false;
+            localStorage.setItem('sri_nathi_session_user', JSON.stringify(cached));
+            if (window.state?.currentUser) window.state.currentUser.mustChangePassword = false;
+        } catch (_) {}
+        ['change-pwd-current', 'change-pwd-new', 'change-pwd-confirm'].forEach(id => {
+            const inp = document.getElementById(id);
+            if (inp) inp.value = '';
+        });
+        const screen = document.getElementById('change-password-container');
+        if (screen) screen.style.display = 'none';
+        triggerBootSequence(window.renderAppCallback);
+    } catch (_) {
+        if (errorEl) errorEl.innerText = 'Network Error';
+    } finally {
+        if (btn) { btn.innerText = 'UPDATE PASSWORD'; btn.disabled = false; }
+    }
+};
+
 window.attemptLogin = async () => {
     const empId = document.getElementById('login-emp-id').value.trim();
     const password = document.getElementById('login-password').value.trim();
@@ -228,6 +298,10 @@ window.attemptLogin = async () => {
             document.getElementById('login-container').style.display = 'none';
             if (document.getElementById('otp-container')) {
                 document.getElementById('otp-container').style.display = 'none';
+            }
+            if (userObj && userObj.mustChangePassword) {
+                showFirstSignInPasswordChange();
+                return;
             }
             triggerBootSequence(window.renderAppCallback);
         } else if (res.ok && data.status === '2fa_required') {
@@ -291,13 +365,18 @@ window.verifyOTP = async () => {
         try { data = await res.json(); } catch(err) { data = {}; }
         
         if (res.ok && data.status === 'success') {
+            const userObj = data.user || data.employee;
             localStorage.setItem('sri_nathi_session_token', data.sessionToken);
             localStorage.setItem('sri_nathi_jwt_token', data.token);
-            localStorage.setItem('sri_nathi_session_user', JSON.stringify(data.employee));
+            localStorage.setItem('sri_nathi_session_user', JSON.stringify(userObj));
             
             // Trigger Boot Sequence
             document.getElementById('otp-container').style.display = 'none';
             document.getElementById('login-container').style.display = 'none';
+            if (userObj && userObj.mustChangePassword) {
+                showFirstSignInPasswordChange();
+                return;
+            }
             triggerBootSequence(window.renderAppCallback);
         } else {
             errorEl.innerText = data.detail || "Incorrect OTP";
@@ -369,6 +448,12 @@ export const initAuth = async (renderCallback) => {
                 }
                 const loginContainer = document.getElementById('login-container');
                 if (loginContainer) loginContainer.style.display = 'none';
+                if (userObj && userObj.mustChangePassword) {
+                    const bootLoader = document.getElementById('boot-loader');
+                    if (bootLoader) bootLoader.style.display = 'none';
+                    showFirstSignInPasswordChange();
+                    return;
+                }
                 triggerBootSequence(renderCallback);
                 return;
             }
@@ -381,6 +466,12 @@ export const initAuth = async (renderCallback) => {
                 }
                 const loginContainer = document.getElementById('login-container');
                 if (loginContainer) loginContainer.style.display = 'none';
+                if (cachedUser && cachedUser.mustChangePassword) {
+                    const bootLoader = document.getElementById('boot-loader');
+                    if (bootLoader) bootLoader.style.display = 'none';
+                    showFirstSignInPasswordChange();
+                    return;
+                }
                 triggerBootSequence(renderCallback);
                 return;
             }

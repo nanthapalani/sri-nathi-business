@@ -341,7 +341,10 @@ const renderUserTableView = (filtered, allUsers, icons) => {
                                             <div class="acl-mini-bar"><div style="width:${pct}%;"></div></div>
                                         </div>
                                     </td>
-                                    <td><span class="status-badge ${stCls}">${stLbl}</span></td>
+                                    <td>
+                                        <span class="status-badge ${stCls}">${stLbl}</span>
+                                        ${u.must_change_password ? '<span class="status-badge badge-warning" style="font-size:9.5px;margin-left:4px;" title="Password change required on next sign-in">Reset PWD</span>' : ''}
+                                    </td>
                                     <td style="text-align:right; white-space:nowrap;">
                                         <div style="display:inline-flex; gap:5px; align-items:center;">
                                             <button type="button" class="btn btn-sm btn-primary" onclick="window.openUserPermissionsDrawer('${safeId}')">Permissions</button>
@@ -469,6 +472,13 @@ const renderPermissionsDrawerHTML = () => {
                             <span class="int-switch-slider"></span>
                         </span>
                         Full Access ${isMgmtLocked ? '<span class="status-badge badge-active" style="font-size:10px;">Admin Locked</span>' : ''}
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-weight:500; font-size:12px; color:var(--text-secondary);" title="Require this user to change their password on their next sign-in">
+                        <span class="int-switch" style="transform:scale(0.88);">
+                            <input type="checkbox" ${u.must_change_password ? 'checked' : ''} onchange="window.toggleUserMustChangePassword('${escapeHTML(u.id)}', this.checked)">
+                            <span class="int-switch-slider"></span>
+                        </span>
+                        Change PWD on Sign-In
                     </label>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                         ${!isMgmtLocked ? `
@@ -1057,6 +1067,22 @@ window.drawerSaveAsPreset = async () => {
     showToast(`Preset "${name.trim()}" saved`, 'success');
     await loadPermissionsData(true);
 };
+window.toggleUserMustChangePassword = async (empId, enabled) => {
+    const res = await apiReq(`/api/business/permissions/users/${encodeURIComponent(empId)}/must-change-password`, {
+        method: 'POST',
+        body: JSON.stringify({ must_change_password: Boolean(enabled) }),
+    });
+    if (!res.ok) {
+        showToast(res.json?.detail || 'Failed to update password requirement', 'error');
+        rerender();
+        return;
+    }
+    const target = aclState.users.find(x => String(x.id).toLowerCase() === String(empId).toLowerCase());
+    if (target) target.must_change_password = Boolean(enabled);
+    showToast(res.json?.message || 'Updated', 'success');
+    rerender();
+};
+
 window.saveDrawerPermissions = async () => {
     if (!aclState.drawerUserId || !aclState.drawerDraft) return;
     showLoading('Applying permissions live...');
@@ -1240,7 +1266,14 @@ window.openAddStaffModal = () => {
                         <input type="password" id="staff-modal-pass" class="form-input" value="" placeholder="Initial password">
                     </div>
                 </div>
-                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px;">
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:8px; background:var(--bg-surface-secondary); border:1px solid var(--border); cursor:pointer; font-size:12.5px; color:var(--text-primary);">
+                    <span>Require password change on first sign-in ${infoIcon('When enabled, this user must set a new password immediately after logging in.')}</span>
+                    <span class="int-switch">
+                        <input type="checkbox" id="staff-modal-must-change" checked>
+                        <span class="int-switch-slider"></span>
+                    </span>
+                </label>
+                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
                     <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
                     <button type="button" class="btn btn-primary" onclick="window.saveNewStaff()">Create Account</button>
                 </div>
@@ -1260,6 +1293,7 @@ window.saveNewStaff = async () => {
     let selectedUnitId = document.getElementById('staff-modal-unit').value;
     const empId = document.getElementById('staff-modal-id').value.trim();
     const pass = document.getElementById('staff-modal-pass').value.trim();
+    const mustChangePassword = Boolean(document.getElementById('staff-modal-must-change')?.checked);
 
     if (isMgmtEntity) {
         selectedUnitId = 'mgmt';
@@ -1284,6 +1318,7 @@ window.saveNewStaff = async () => {
             can_switch_outlets: isMgmt,
             password: pass,
             allowed_device_id: null,
+            must_change_password: mustChangePassword,
         };
         const res = await SecureAPIConnector.upsert('employees', dbUnitId, [apiPayload]);
         const body = await res.json().catch(() => ({}));

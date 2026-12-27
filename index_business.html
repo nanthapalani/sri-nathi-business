@@ -97,6 +97,47 @@
             </div>
         </div>
 
+        <!-- First Sign-In Forced Password Change Screen -->
+        <div id="change-password-container" class="auth-screen" style="display:none;">
+            <div class="auth-panel">
+                <div class="auth-box">
+                    <div class="auth-logo-placeholder">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>
+                        <span>Sri Nathi</span>
+                    </div>
+                    <div class="auth-header">
+                        <h2>Change Password</h2>
+                        <p>Set a new password before continuing.</p>
+                    </div>
+                    <div class="auth-form">
+                        <div class="input-group">
+                            <label>Current Password</label>
+                            <div class="auth-input-wrapper">
+                                <input type="password" id="change-pwd-current" placeholder="Current password" autocomplete="current-password">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <label>New Password</label>
+                            <div class="auth-input-wrapper">
+                                <input type="password" id="change-pwd-new" placeholder="Min 8 characters" autocomplete="new-password">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <label>Confirm New Password</label>
+                            <div class="auth-input-wrapper">
+                                <input type="password" id="change-pwd-confirm" placeholder="Repeat new password" autocomplete="new-password" onkeydown="if(event.key==='Enter') window.submitFirstSignInPasswordChange()">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                            </div>
+                        </div>
+                        <button class="primary-btn" id="change-pwd-btn" onclick="window.submitFirstSignInPasswordChange()">UPDATE PASSWORD</button>
+                        <div id="change-pwd-error" class="error-msg"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Forgot Password Request Screen -->
         <div id="forgot-password-container" class="auth-screen" style="display:none;">
             <div class="auth-panel">
@@ -218,7 +259,7 @@
     <script src="./chart_local.js"></script>
     <script type="module" src="/shared/crypto_utils.js"></script>
     <script>window.__PORTAL_ID__ = 'business';</script>
-    <script type="module" src="app_business.js?v=77"></script>
+    <script type="module" src="app_business.js?v=78"></script>
 
     <script>
         console.log("Business portal initialized (ServiceWorker bypassed).");
