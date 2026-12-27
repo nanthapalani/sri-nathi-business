@@ -190,6 +190,8 @@ const SERVICE_META = {
             { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' },
             { key: 'sync_interval_minutes', label: 'Sync Interval (minutes)', type: 'number', placeholder: '15' },
             { key: 'auto_prompt_lock_on_revoke', label: 'Prompt device lock on user revoke', type: 'checkbox' },
+            { key: 'enable_email_alerts', label: 'Email alerts on offline / low battery', type: 'checkbox' },
+            { key: 'alert_email', label: 'Alert Recipient Email', type: 'text', placeholder: '', mono: true },
             { key: 'remote_control_url_template', label: 'Remote Viewer URL Template', type: 'text', placeholder: '', mono: true }
         ],
         secretFields: [

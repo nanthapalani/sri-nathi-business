@@ -113,6 +113,7 @@ const renderActionButtons = (d) => {
         const viewerUrl = viewerTpl ? viewerTpl.replace('{resource_id}', encodeURIComponent(d.external_id || '')) : '';
         return `
             <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDeviceMappingDrawer('${safeId}')">Map</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDeviceSoftwareDrawer('${safeId}','${safeName}')">Apps</button>
             <button type="button" class="btn btn-sm btn-secondary" onclick="window.runDeviceAction('${safeId}','${safeName}','scan',false)">Scan</button>
             <button type="button" class="btn btn-sm btn-secondary" style="color:var(--warning-text);" onclick="window.runDeviceAction('${safeId}','${safeName}','restart',true)">Restart</button>
             ${viewerUrl ? `<a class="btn btn-sm btn-secondary" href="${escapeHTML(viewerUrl)}" target="_blank" rel="noopener noreferrer">Remote</a>` : ''}
@@ -120,6 +121,7 @@ const renderActionButtons = (d) => {
     }
     return `
         <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDeviceMappingDrawer('${safeId}')">Map</button>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDeviceSoftwareDrawer('${safeId}','${safeName}')">Apps</button>
         <button type="button" class="btn btn-sm btn-secondary" onclick="window.runDeviceAction('${safeId}','${safeName}','sync',false)">Sync</button>
         <button type="button" class="btn btn-sm btn-secondary" style="color:var(--warning-text);" onclick="window.runDeviceAction('${safeId}','${safeName}','lock',true)">Lock</button>
         <button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger);" onclick="window.runDeviceAction('${safeId}','${safeName}','wipe',true)">Wipe</button>
@@ -419,4 +421,53 @@ window.runDeviceAction = async (deviceId, deviceName, action, isDestructive) => 
     } finally {
         hideLoading();
     }
+};
+
+window.openDeviceSoftwareDrawer = async (deviceId, deviceName) => {
+    openSlideDrawer(
+        `Software / Apps · ${deviceName}`,
+        '',
+        `<div style="padding:18px;color:var(--text-muted);font-size:12.5px;">Loading installed software from Endpoint Central...</div>`,
+        `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+    );
+    const r = await apiReq(`/api/business/devices/${encodeURIComponent(deviceId)}/software`);
+    if (!r.ok || !r.data) {
+        openSlideDrawer(
+            `Software / Apps · ${deviceName}`,
+            '',
+            renderEmptyState('Unable to load software inventory', r.json?.detail || r.json?.message || ''),
+            `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+        );
+        return;
+    }
+    const items = Array.isArray(r.data.items) ? r.data.items : [];
+    const snApps = Array.isArray(r.data.sri_nathi_apps) ? r.data.sri_nathi_apps : [];
+    const snHTML = snApps.length ? `
+        <div style="margin-bottom:14px;padding:10px 12px;border-radius:8px;background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#4ade80;margin-bottom:6px;">Sri Nathi Apps Detected (${snApps.length})</div>
+            ${snApps.map(a => `<div style="display:flex;justify-content:space-between;font-size:12.5px;"><strong>${escapeHTML(a.name)}</strong><span class="code-mono">${escapeHTML(a.version || '-')}</span></div>`).join('')}
+        </div>
+    ` : '';
+    const tableHTML = items.length ? `
+        <div style="overflow-x:auto;">
+            <table class="corp-table">
+                <thead><tr><th>App / Software</th><th>Version</th><th>Publisher / ID</th></tr></thead>
+                <tbody>
+                    ${items.map(it => `
+                        <tr>
+                            <td style="font-weight:${it.name.toLowerCase().includes('nathi') ? '700' : '500'};color:${it.name.toLowerCase().includes('nathi') ? '#4ade80' : 'var(--text-primary)'};">${escapeHTML(it.name)}</td>
+                            <td class="code-mono" style="font-size:11.5px;">${escapeHTML(it.version || '-')}</td>
+                            <td style="font-size:11px;color:var(--text-muted);">${escapeHTML(it.vendor || '-')}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    ` : renderEmptyState('No software / app entries returned', '');
+    openSlideDrawer(
+        `Software / Apps · ${deviceName} (${items.length})`,
+        '',
+        `${snHTML}${tableHTML}`,
+        `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
+    );
 };
