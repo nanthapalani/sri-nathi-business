@@ -414,6 +414,28 @@ const renderMatrixView = (filtered) => {
     `;
 };
 
+const PORTAL_CHILD_GROUPS_FALLBACK = {
+    'portal:business_console': ['console', 'actions'],
+    'portal:sales': ['sales', 'inventory'],
+    'portal:catering': ['catering'],
+    'portal:hrms': ['hrms'],
+    'portal:finance': ['finance'],
+};
+
+const getPortalItemsFromCatalog = () => {
+    const portalsGrp = aclState.catalog.find(g => g.group_key === 'portals');
+    return portalsGrp ? portalsGrp.items : [];
+};
+
+const getChildGroupsForPortal = (portalItem) => {
+    const keys = Array.isArray(portalItem.child_groups) && portalItem.child_groups.length
+        ? portalItem.child_groups
+        : (PORTAL_CHILD_GROUPS_FALLBACK[portalItem.key] || []);
+    return keys
+        .map(k => aclState.catalog.find(g => g.group_key === k))
+        .filter(Boolean);
+};
+
 const renderPermissionsDrawerHTML = () => {
     if (!aclState.drawerUserId || !aclState.drawerDraft) return '';
     const u = aclState.users.find(x => String(x.id).toLowerCase() === String(aclState.drawerUserId).toLowerCase());
@@ -423,6 +445,8 @@ const renderPermissionsDrawerHTML = () => {
     const db = getDB();
     const branchUnits = (db.units || []).filter(un => String(un.id || '').toLowerCase() !== 'mgmt' && String(un.code || '').toUpperCase() !== 'MGMT');
     const q = aclState.drawerSearch.trim().toLowerCase();
+    const portalItems = getPortalItemsFromCatalog();
+    const isAllLocked = isMgmtLocked || Boolean(draft.full_access);
 
     return `
         <div class="acl-drawer-backdrop" onclick="window.closeUserPermissionsDrawer()">
@@ -490,55 +514,91 @@ const renderPermissionsDrawerHTML = () => {
                         </div>
                     ` : ''}
 
-                    ${aclState.catalog.map(grp => {
-                        const matchedItems = grp.items.filter(it => !q || it.label.toLowerCase().includes(q) || it.key.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q));
-                        if (!matchedItems.length) return '';
-                        const expanded = q ? true : aclState.drawerExpanded.has(grp.group_key);
-                        const secTotal = matchedItems.reduce((s, it) => s + it.actions.length, 0);
-                        const secOn = matchedItems.reduce((s, it) => s + it.actions.filter(a => draft.full_access || draft.permissions[it.key]?.[`can_${a}`]).length, 0);
-                        const pct = secTotal > 0 ? Math.round((secOn / secTotal) * 100) : 0;
-                        const isLockedRow = isMgmtLocked || draft.full_access;
+                    ${portalItems.map(portalItem => {
+                        const pKey = portalItem.key;
+                        const portalOn = Boolean(draft.full_access || draft.permissions[pKey]?.can_read);
+                        const childGroups = getChildGroupsForPortal(portalItem);
+                        const childGroupsFiltered = childGroups.map(grp => ({
+                            grp,
+                            items: grp.items.filter(it => !q || it.label.toLowerCase().includes(q) || it.key.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q) || portalItem.label.toLowerCase().includes(q)),
+                        })).filter(x => x.items.length > 0);
+                        const portalMatchesSelf = !q || portalItem.label.toLowerCase().includes(q) || pKey.toLowerCase().includes(q);
+                        const hasSearchMatch = childGroupsFiltered.length > 0;
+                        if (q && !portalMatchesSelf && !hasSearchMatch) return '';
+
+                        const secTotal = childGroups.reduce((s, grp) => s + grp.items.reduce((is, it) => is + it.actions.length, 0), 0);
+                        const secOn = childGroups.reduce((s, grp) => s + grp.items.reduce((is, it) => is + it.actions.filter(a => draft.full_access || draft.permissions[it.key]?.[`can_${a}`]).length, 0), 0);
+                        const pct = portalOn && secTotal > 0 ? Math.round((secOn / secTotal) * 100) : 0;
+                        const expanded = portalOn && (q ? hasSearchMatch : aclState.drawerExpanded.has(pKey));
+
                         return `
-                            <div class="acl-sec">
-                                <div class="acl-sec-head ${expanded ? 'is-open' : ''}" onclick="window.toggleDrawerSection('${escapeHTML(grp.group_key)}')">
-                                    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-                                        <span class="acl-sec-chevron">▸</span>
-                                        <span>${escapeHTML(grp.label)}</span>
+                            <div class="acl-portal-card ${portalOn ? 'is-on' : 'is-off'}">
+                                <div class="acl-portal-head ${expanded ? 'is-open' : ''}" onclick="${portalOn ? `window.toggleDrawerSection('${escapeHTML(pKey)}')` : ''}">
+                                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                                        <span class="int-switch" onclick="event.stopPropagation()">
+                                            <input type="checkbox" ${portalOn ? 'checked' : ''} ${isAllLocked ? 'disabled' : ''} onchange="window.toggleDrawerPortal('${escapeHTML(pKey)}', this.checked)">
+                                            <span class="int-switch-slider"></span>
+                                        </span>
+                                        ${portalOn ? `<span class="acl-sec-chevron">▸</span>` : `<span class="acl-sec-chevron" style="opacity:0.25;">▸</span>`}
+                                        <span class="acl-portal-title">${escapeHTML(portalItem.label)}</span>
+                                        ${!portalOn && q && hasSearchMatch ? `<span class="acl-portal-hint">Enable portal to configure</span>` : ''}
                                     </div>
                                     <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;" onclick="event.stopPropagation()">
-                                        <div class="acl-sec-meter" title="${pct}%"><div style="width:${pct}%;"></div></div>
-                                        <span class="acl-sec-count tabular-nums ${secOn === secTotal && secTotal > 0 ? 'is-full' : ''}">${secOn}/${secTotal}</span>
-                                        ${!isLockedRow ? `
-                                            <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', true)">All On</button>
-                                            <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', false)">All Off</button>
-                                        ` : ''}
+                                        ${portalOn ? `
+                                            <div class="acl-sec-meter" title="${pct}%"><div style="width:${pct}%;"></div></div>
+                                            <span class="acl-sec-count tabular-nums ${secOn === secTotal && secTotal > 0 ? 'is-full' : ''}">${secOn}/${secTotal}</span>
+                                            ${!isAllLocked ? `
+                                                <button type="button" class="acl-mini-btn" onclick="window.drawerSetPortal('${escapeHTML(pKey)}', 'all')">All On</button>
+                                                <button type="button" class="acl-mini-btn" onclick="window.drawerSetPortal('${escapeHTML(pKey)}', 'read')">Read Only</button>
+                                                <button type="button" class="acl-mini-btn" onclick="window.drawerSetPortal('${escapeHTML(pKey)}', 'off')">All Off</button>
+                                            ` : ''}
+                                        ` : `
+                                            <span class="acl-sec-count">Off</span>
+                                        `}
                                     </div>
                                 </div>
                                 ${expanded ? `
-                                    <div class="acl-sec-items">
-                                        ${matchedItems.map(it => {
-                                            const row = draft.permissions[it.key] || {};
-                                            const expVal = row.expires_at ? String(row.expires_at).slice(0, 10) : '';
-                                            return `
-                                                <div class="acl-item-row" title="${escapeHTML(it.key)}">
-                                                    <div class="acl-item-label">${escapeHTML(it.label)}</div>
-                                                    <div class="acl-item-actions">
-                                                        ${it.actions.map(act => {
-                                                            const checked = Boolean(draft.full_access || row[`can_${act}`]);
-                                                            return `
-                                                                <label class="acl-toggle-pill ${checked ? 'is-on' : ''} ${isLockedRow ? 'is-locked' : ''}">
-                                                                    <input type="checkbox" ${checked ? 'checked' : ''} ${isLockedRow ? 'disabled' : ''} onchange="window.toggleDrawerPerm('${escapeHTML(it.key)}', '${escapeHTML(act)}', this.checked)">
-                                                                    <span>${escapeHTML(aclState.actionLabels[act] || act)}</span>
-                                                                </label>
-                                                            `;
-                                                        }).join('')}
-                                                        ${!isLockedRow ? `
-                                                            <input type="date" class="acl-expiry-input" value="${escapeHTML(expVal)}" title="Optional expiry date" onchange="window.setDrawerPermExpiry('${escapeHTML(it.key)}', this.value)">
+                                    <div class="acl-portal-children">
+                                        ${(q ? childGroupsFiltered : childGroups.map(grp => ({ grp, items: grp.items }))).map(({ grp, items }) => `
+                                            <div class="acl-subgrp">
+                                                ${childGroups.length > 1 ? `
+                                                    <div class="acl-subgrp-head">
+                                                        <span>${escapeHTML(grp.label)}</span>
+                                                        ${!isAllLocked ? `
+                                                            <div style="display:flex;gap:4px;">
+                                                                <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', true)">On</button>
+                                                                <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', false)">Off</button>
+                                                            </div>
                                                         ` : ''}
                                                     </div>
+                                                ` : ''}
+                                                <div class="acl-sec-items">
+                                                    ${items.map(it => {
+                                                        const row = draft.permissions[it.key] || {};
+                                                        const expVal = row.expires_at ? String(row.expires_at).slice(0, 10) : '';
+                                                        return `
+                                                            <div class="acl-item-row" title="${escapeHTML(it.key)}">
+                                                                <div class="acl-item-label">${escapeHTML(it.label)}</div>
+                                                                <div class="acl-item-actions">
+                                                                    ${it.actions.map(act => {
+                                                                        const checked = Boolean(draft.full_access || row[`can_${act}`]);
+                                                                        return `
+                                                                            <label class="acl-toggle-pill ${checked ? 'is-on' : ''} ${isAllLocked ? 'is-locked' : ''}">
+                                                                                <input type="checkbox" ${checked ? 'checked' : ''} ${isAllLocked ? 'disabled' : ''} onchange="window.toggleDrawerPerm('${escapeHTML(it.key)}', '${escapeHTML(act)}', this.checked)">
+                                                                                <span>${escapeHTML(aclState.actionLabels[act] || act)}</span>
+                                                                            </label>
+                                                                        `;
+                                                                    }).join('')}
+                                                                    ${!isAllLocked ? `
+                                                                        <input type="date" class="acl-expiry-input" value="${escapeHTML(expVal)}" title="Optional expiry date" onchange="window.setDrawerPermExpiry('${escapeHTML(it.key)}', this.value)">
+                                                                    ` : ''}
+                                                                </div>
+                                                            </div>
+                                                        `;
+                                                    }).join('')}
                                                 </div>
-                                            `;
-                                        }).join('')}
+                                            </div>
+                                        `).join('')}
                                     </div>
                                 ` : ''}
                             </div>
@@ -791,7 +851,14 @@ window.openUserPermissionsDrawer = async (empId) => {
     aclState.drawerUserId = u.id;
     aclState.drawerSearch = '';
     aclState.drawerDirtyCount = 0;
-    aclState.drawerExpanded = new Set(['portals']);
+    aclState.drawerExpanded = new Set();
+    if (u.full_access) {
+        aclState.drawerExpanded.add('portal:business_console');
+    } else {
+        getPortalItemsFromCatalog().forEach(p => {
+            if (u.permissions?.[p.key]?.can_read) aclState.drawerExpanded.add(p.key);
+        });
+    }
     aclState.drawerDraft = {
         full_access: Boolean(u.full_access),
         allowed_unit_ids: [...(u.allowed_unit_ids || [])],
@@ -801,11 +868,49 @@ window.openUserPermissionsDrawer = async (empId) => {
     rerender();
 };
 window.drawerExpandAll = (open) => {
-    if (open) {
-        aclState.drawerExpanded = new Set(aclState.catalog.map(g => g.group_key));
+    if (open && aclState.drawerDraft) {
+        const enabledKeys = getPortalItemsFromCatalog()
+            .filter(p => aclState.drawerDraft.full_access || aclState.drawerDraft.permissions?.[p.key]?.can_read)
+            .map(p => p.key);
+        aclState.drawerExpanded = new Set(enabledKeys);
     } else {
         aclState.drawerExpanded = new Set();
     }
+    rerender();
+};
+window.toggleDrawerPortal = (portalKey, enabled) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.permissions[portalKey] = {
+        ...(aclState.drawerDraft.permissions[portalKey] || {}),
+        can_read: Boolean(enabled),
+    };
+    if (enabled) {
+        aclState.drawerExpanded.add(portalKey);
+    } else {
+        aclState.drawerExpanded.delete(portalKey);
+    }
+    aclState.drawerDirtyCount += 1;
+    rerender();
+};
+window.drawerSetPortal = (portalKey, mode) => {
+    if (!aclState.drawerDraft) return;
+    const portalItem = getPortalItemsFromCatalog().find(p => p.key === portalKey);
+    if (!portalItem) return;
+    const childGroups = getChildGroupsForPortal(portalItem);
+    let count = 0;
+    childGroups.forEach(grp => {
+        grp.items.forEach(it => {
+            const next = { ...(aclState.drawerDraft.permissions[it.key] || {}) };
+            it.actions.forEach(a => {
+                if (mode === 'all') next[`can_${a}`] = true;
+                else if (mode === 'read') next[`can_${a}`] = (a === 'read');
+                else next[`can_${a}`] = false;
+            });
+            aclState.drawerDraft.permissions[it.key] = next;
+            count += 1;
+        });
+    });
+    aclState.drawerDirtyCount += Math.max(1, count);
     rerender();
 };
 window.closeUserPermissionsDrawer = () => {

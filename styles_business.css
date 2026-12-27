@@ -4009,6 +4009,94 @@ button.system-pulse-pill:hover {
 .acl-sec-head:hover {
   background: rgba(255, 255, 255, 0.04);
 }
+.acl-portal-card {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  overflow: hidden;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+.acl-portal-card.is-on {
+  border-color: rgba(34, 197, 94, 0.28);
+}
+.acl-portal-card.is-off {
+  opacity: 0.78;
+}
+.acl-portal-card.is-off:hover {
+  opacity: 1;
+}
+.acl-portal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  background: var(--bg-surface-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease;
+}
+.acl-portal-card.is-off .acl-portal-head {
+  cursor: default;
+}
+.acl-portal-head:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.acl-portal-head.is-open .acl-sec-chevron {
+  transform: rotate(90deg);
+  color: var(--text-primary);
+}
+.acl-portal-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.acl-portal-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.acl-portal-children {
+  border-top: 1px solid var(--border);
+  padding: 6px 0 6px 18px;
+  background: var(--bg-surface);
+  position: relative;
+}
+.acl-portal-children::before {
+  content: '';
+  position: absolute;
+  left: 24px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.22);
+}
+.acl-subgrp {
+  margin-left: 16px;
+}
+.acl-subgrp + .acl-subgrp {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.acl-subgrp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 14px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: var(--text-muted);
+}
 .acl-sec-chevron {
   display: inline-flex;
   align-items: center;
