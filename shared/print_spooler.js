@@ -224,11 +224,11 @@ class UniversalPrintSpooler {
           <div>
             <h1 style="font-size: 24px; font-weight: 800; color: #0284C7; margin: 0;">SRI NATHI CATERING & EVENTS</h1>
             <div style="font-size: 12px; color: #475569; margin-top: 4px;">Grand Event Catering, Banquet Booking & Outdoor Dining</div>
-            <div style="font-size: 12px; color: #475569;">Karur Main Road, Tamil Nadu | GSTIN: 33AAAAA0000A1Z5</div>
+            <div style="font-size: 12px; color: #475569;">${eventData.address || ''}${eventData.gstin ? ` | GSTIN: ${eventData.gstin}` : ''}</div>
           </div>
           <div style="text-align: right;">
             <div style="font-size: 20px; font-weight: 800; color: #1E293B;">TAX INVOICE</div>
-            <div style="font-size: 13px; font-weight: 700; color: #0284C7; margin-top: 4px;">No: ${eventData.invoiceNo || 'EVT-INV-2026-904'}</div>
+            <div style="font-size: 13px; font-weight: 700; color: #0284C7; margin-top: 4px;">No: ${eventData.invoiceNo || '-'}</div>
             <div style="font-size: 12px; color: #64748B;">Date: ${eventData.date || new Date().toLocaleDateString('en-IN')}</div>
           </div>
         </div>
@@ -237,7 +237,7 @@ class UniversalPrintSpooler {
         <div style="display: flex; justify-content: space-between; margin: 20px 0; padding: 14px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px;">
           <div>
             <div style="font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase;">Billed To:</div>
-            <div style="font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 2px;">${eventData.customerName || 'Kavin Rajan & Family'}</div>
+            <div style="font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 2px;">${eventData.customerName || '-'}</div>
             <div style="font-size: 12px; color: #475569;">Mobile: ${eventData.customerPhone || '+91 98421 12345'}</div>
             <div style="font-size: 12px; color: #475569;">Venue: ${eventData.venue || 'Sri Nathi Grand Ballroom, Karur'}</div>
           </div>
