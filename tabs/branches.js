@@ -445,7 +445,7 @@ export const renderBranchesTab = () => {
                                             </td>
                                             <td style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(group.group_type || 'OPERATING')}</td>
                                             <td style="font-size: 12.5px; color: var(--text-secondary);">${escapeHTML(group.legal_entity || group.name || '-')}</td>
-                                            <td><span class="code-mono" style="font-size: 12px; color: var(--text-primary);">${escapeHTML(group.default_bill_prefix || '-')}</span></td>
+                                            <td>${isMgmt ? `<span class="status-badge" style="font-size: 10.5px; padding: 2px 7px; background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">Non-Transacting</span>` : `<span class="code-mono" style="font-size: 12px; color: var(--text-primary);">${escapeHTML(group.default_bill_prefix || '-')}</span>`}</td>
                                             <td class="tabular-nums" style="font-weight: 600; color: var(--text-primary);">${locCount}</td>
                                             <td><span class="code-mono" style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(group.gstin || 'Per Location')}</span></td>
                                             <td>
@@ -528,7 +528,7 @@ export const renderBranchesTab = () => {
                                     </div>
                                     <div>
                                         <span style="color: var(--text-muted); display: block; font-size: 10.5px;">Default Bill Prefix</span>
-                                        <strong class="code-mono" style="color: var(--text-primary);">${escapeHTML(group.default_bill_prefix || '-')}</strong>
+                                        <strong class="${isMgmt ? '' : 'code-mono'}" style="color: ${isMgmt ? 'var(--text-muted)' : 'var(--text-primary)'};">${isMgmt ? 'Non-Transacting' : escapeHTML(group.default_bill_prefix || '-')}</strong>
                                     </div>
                                     <div>
                                         <span style="color: var(--text-muted); display: block; font-size: 10.5px;">Active Locations</span>
