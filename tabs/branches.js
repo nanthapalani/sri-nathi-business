@@ -93,11 +93,23 @@ const unitMatchesGroup = (unit, groupFilter) => {
     return gId === grp.id || uOrg === grp.id || uGroupCode === grp.code;
 };
 
-const getGroupColorStyles = (colorToken, isManagement) => {
-    if (isManagement || colorToken === 'navy') return { bg: 'var(--navy)', fg: '#fbbf24', border: 'rgba(217, 119, 6, 0.35)' };
-    if (colorToken === 'gold' || colorToken === 'amber') return { bg: '#b45309', fg: '#ffffff', border: '#d97706' };
-    if (colorToken === 'emerald') return { bg: '#0f766e', fg: '#ffffff', border: '#14b8a6' };
-    return { bg: '#334155', fg: '#ffffff', border: '#475569' };
+const GROUP_CLASSIFICATION_LABELS = {
+    DINE_IN_UNIT: 'Dine-In Unit',
+    SATELLITE_BRANCH: 'Satellite Branch',
+    CATERING_UNIT: 'Catering Unit',
+    CAFE: 'Cafe',
+    MANAGEMENT: 'Management'
+};
+
+const formatGroupTypeLabel = (groupType, isManagement = false) => {
+    if (isManagement) return 'Management';
+    const key = String(groupType || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    return GROUP_CLASSIFICATION_LABELS[key] || (groupType || 'Dine-In Unit');
+};
+
+const getGroupBadgeStyle = (isManagement) => {
+    if (isManagement) return { bg: 'var(--navy)', fg: '#fbbf24', border: 'rgba(217, 119, 6, 0.35)' };
+    return { bg: '#0f766e', fg: '#ffffff', border: '#14b8a6' };
 };
 
 const ensureBranchesBootData = () => {
@@ -425,7 +437,7 @@ export const renderBranchesTab = () => {
                                     const isActive = group.active !== false;
                                     const isSelected = activeGroupFilter === gId || activeGroupFilter === gCode;
                                     const locCount = getGroupLocationCount(group);
-                                    const style = getGroupColorStyles(group.color_token, isMgmt);
+                                    const style = getGroupBadgeStyle(isMgmt);
                                     const pendingUpdate = group.pending_update || null;
                                     return `
                                         <tr style="${isSelected ? 'background: var(--accent-light);' : ''}">
@@ -441,7 +453,7 @@ export const renderBranchesTab = () => {
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(group.group_type || 'OPERATING')}</td>
+                                            <td style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(formatGroupTypeLabel(group.group_type, isMgmt))}</td>
                                             <td style="font-size: 12.5px; color: var(--text-secondary);">${escapeHTML(group.legal_entity || group.name || '-')}</td>
                                             <td>${isMgmt ? `<span class="status-badge" style="font-size: 10.5px; padding: 2px 7px; background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">Non-Transacting</span>` : `<span class="code-mono" style="font-size: 12px; color: var(--text-primary);">${escapeHTML(group.default_bill_prefix || '-')}</span>`}</td>
                                             <td class="tabular-nums" style="font-weight: 600; color: var(--text-primary);">${locCount}</td>
@@ -485,7 +497,7 @@ export const renderBranchesTab = () => {
                     const isActive = group.active !== false;
                     const isSelected = activeGroupFilter === gId || activeGroupFilter === gCode;
                     const locCount = getGroupLocationCount(group);
-                    const style = getGroupColorStyles(group.color_token, isMgmt);
+                    const style = getGroupBadgeStyle(isMgmt);
                     const pendingUpdate = group.pending_update || null;
 
                     return `
@@ -499,7 +511,7 @@ export const renderBranchesTab = () => {
                                             </span>
                                             ${isMgmt ? '<span class="status-badge" style="font-size: 10px; padding: 1px 7px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Corporate Holding</span>' : ''}
                                             <span class="status-badge" style="font-size: 10px; padding: 1px 7px; background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
-                                                ${escapeHTML(group.group_type || 'OPERATING')}
+                                                ${escapeHTML(formatGroupTypeLabel(group.group_type, isMgmt))}
                                             </span>
                                         </div>
                                         <h3 style="margin: 0; font-family: var(--font-heading); font-size: 15.5px; font-weight: 700; color: var(--text-primary);">
@@ -704,7 +716,7 @@ export const renderBranchesTab = () => {
                         const pendingUpdate = unit.pending_update || null;
                         const safeUnitId = escapeHTML(unit.id);
                         const displayLabel = formatUnitDisplayName(unit);
-                        const grpStyle = getGroupColorStyles(grp?.color_token, grp?.is_management);
+                        const grpStyle = getGroupBadgeStyle(grp?.is_management);
 
                         return `
                             <div class="bento-card">
@@ -1216,9 +1228,8 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
     const isEdit = mode === 'edit' && Boolean(resolved && resolved.id);
     const data = resolved;
 
-    const gType = data.group_type || 'OPERATING';
-    const gColor = data.color_token || (data.is_management ? 'navy' : 'emerald');
     const isMgmt = Boolean(data.is_management || String(data.code || '').toUpperCase() === 'MGMT');
+    const gType = String(data.group_type || (isMgmt ? 'MANAGEMENT' : 'DINE_IN_UNIT')).toUpperCase();
 
     modalEl.innerHTML = `
         <div class="modal-card" style="max-width: 560px;" onclick="event.stopPropagation()">
@@ -1247,11 +1258,11 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                     <div class="form-group">
                         <label class="form-label">Group Classification</label>
                         <select id="group-type" class="form-select">
-                            <option value="OPERATING" ${gType === 'OPERATING' ? 'selected' : ''}>Operating Division</option>
-                            <option value="HOSPITALITY" ${gType === 'HOSPITALITY' ? 'selected' : ''}>Hospitality &amp; Dining</option>
-                            <option value="CATERING" ${gType === 'CATERING' ? 'selected' : ''}>Catering &amp; Banquets</option>
-                            <option value="CAFE" ${gType === 'CAFE' ? 'selected' : ''}>Cafe &amp; Beverages</option>
-                            <option value="MANAGEMENT" ${gType === 'MANAGEMENT' ? 'selected' : ''}>Corporate Management (MGMT)</option>
+                            <option value="DINE_IN_UNIT" ${gType === 'DINE_IN_UNIT' ? 'selected' : ''}>Dine-In Unit</option>
+                            <option value="SATELLITE_BRANCH" ${gType === 'SATELLITE_BRANCH' ? 'selected' : ''}>Satellite Branch</option>
+                            <option value="CATERING_UNIT" ${gType === 'CATERING_UNIT' ? 'selected' : ''}>Catering Unit</option>
+                            <option value="CAFE" ${gType === 'CAFE' ? 'selected' : ''}>Cafe</option>
+                            ${(isEdit && (isMgmt || gType === 'MANAGEMENT')) ? `<option value="MANAGEMENT" ${gType === 'MANAGEMENT' ? 'selected' : ''}>Management</option>` : ''}
                         </select>
                     </div>
                 </div>
@@ -1261,7 +1272,7 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                     <input type="text" id="group-legal-entity" class="form-input" value="${escapeHTML(data.legal_entity || '')}" placeholder="">
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Default Bill Prefix</label>
                         <input type="text" id="group-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.default_bill_prefix || '')}" placeholder="" oninput="this.value = this.value.toUpperCase()">
@@ -1269,16 +1280,6 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                     <div class="form-group">
                         <label class="form-label">Group GSTIN</label>
                         <input type="text" id="group-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="Optional">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Badge Theme</label>
-                        <select id="group-color" class="form-select">
-                            <option value="navy" ${gColor === 'navy' ? 'selected' : ''}>Navy &amp; Gold</option>
-                            <option value="emerald" ${gColor === 'emerald' ? 'selected' : ''}>Emerald</option>
-                            <option value="gold" ${gColor === 'gold' ? 'selected' : ''}>Corporate Gold</option>
-                            <option value="amber" ${gColor === 'amber' ? 'selected' : ''}>Warm Amber</option>
-                            <option value="slate" ${gColor === 'slate' ? 'selected' : ''}>Slate</option>
-                        </select>
                     </div>
                 </div>
 
@@ -1312,11 +1313,10 @@ window.saveBusinessGroup = async (mode) => {
     const name = document.getElementById('group-name')?.value.trim();
     const code = (document.getElementById('group-code')?.value || '').trim().toUpperCase().replace(/\s+/g, '');
     const shortName = document.getElementById('group-short-name')?.value.trim() || name;
-    const groupType = document.getElementById('group-type')?.value || 'OPERATING';
+    const groupType = document.getElementById('group-type')?.value || 'DINE_IN_UNIT';
     const legalEntity = document.getElementById('group-legal-entity')?.value.trim() || name;
     const defaultBillPrefix = (document.getElementById('group-bill-prefix')?.value || '').trim().toUpperCase();
     const gstin = document.getElementById('group-gstin')?.value.trim();
-    const colorToken = document.getElementById('group-color')?.value || 'navy';
     const isManagement = Boolean(document.getElementById('group-is-management')?.checked || code === 'MGMT');
     const syncChildren = Boolean(document.getElementById('group-sync-children')?.checked);
 
@@ -1332,8 +1332,7 @@ window.saveBusinessGroup = async (mode) => {
         legal_entity: legalEntity,
         default_bill_prefix: defaultBillPrefix,
         gstin: gstin || null,
-        group_type: groupType,
-        color_token: colorToken,
+        group_type: isManagement && mode === 'add' ? 'MANAGEMENT' : groupType,
         is_management: isManagement
     };
 
