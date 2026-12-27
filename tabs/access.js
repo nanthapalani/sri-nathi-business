@@ -574,13 +574,59 @@ window.toggleStaffLock = async (empId, newLockStatus) => {
     }
 };
 
+const isMgmtGroupObj = (g) => {
+    if (!g) return false;
+    if (g.is_management === true || g.isManagement === true) return true;
+    const code = String(g.code || '').trim().toUpperCase();
+    const id = String(g.id || '').trim().toUpperCase();
+    const name = String(g.name || g.legal_entity || '').trim().toLowerCase();
+    return code === 'MGMT' || id === 'ORG_MGMT' || name.includes('nantha ventures');
+};
+
+window.onStaffOrgChange = () => {
+    const orgSel = document.getElementById('staff-modal-org');
+    const roleSel = document.getElementById('staff-modal-role');
+    const unitSel = document.getElementById('staff-modal-unit');
+    const noteEl = document.getElementById('staff-modal-mgmt-note');
+    if (!orgSel || !roleSel || !unitSel) return;
+
+    const opt = orgSel.options[orgSel.selectedIndex];
+    const isMgmt = Boolean(opt && opt.dataset.isMgmt === '1');
+    const db = getDB();
+    const branchUnits = (db.units || []).filter(u => String(u.id || '').toLowerCase() !== 'mgmt' && String(u.code || '').toUpperCase() !== 'MGMT');
+
+    if (isMgmt) {
+        if (roleSel.value !== 'admin') roleSel.value = 'Top Management';
+        unitSel.innerHTML = `<option value="mgmt" selected>Corporate Management (MGMT)</option>`;
+        unitSel.value = 'mgmt';
+        unitSel.disabled = true;
+        if (noteEl) noteEl.style.display = 'block';
+    } else {
+        unitSel.disabled = false;
+        unitSel.innerHTML = branchUnits.length > 0
+            ? branchUnits.map(u => `<option value="${escapeHTML(u.id)}">${escapeHTML(u.name)}</option>`).join('')
+            : `<option value="">No branch locations created yet</option>`;
+        if (noteEl) noteEl.style.display = 'none';
+    }
+};
+
 window.openAddStaffModal = () => {
     const db = getDB();
-    const units = db.units || [];
-    const groups = (db.business_groups || []).filter(g => g && g.active !== false);
+    const allUnits = db.units || [];
+    const groups = (
+        Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
+            ? window.businessGroupsList
+            : (db.business_groups || [])
+    ).filter(g => g && g.active !== false && !g.deleted_at);
     const orgOptionsHtml = groups.length > 0
-        ? groups.map(g => `<option value="${escapeHTML(g.code || g.id)}">${escapeHTML(g.name || g.code || g.id)}</option>`).join('')
-        : `<option value="">No business groups created yet</option>`;
+        ? groups.map(g => {
+            const val = g.id || g.code || '';
+            const label = g.legal_entity || g.name || g.code || g.id;
+            const mgmtFlag = isMgmtGroupObj(g) ? '1' : '0';
+            return `<option value="${escapeHTML(val)}" data-is-mgmt="${mgmtFlag}">${escapeHTML(label)}</option>`;
+        }).join('')
+        : `<option value="" data-is-mgmt="0">No business groups created yet</option>`;
+    const branchUnits = allUnits.filter(u => String(u.id || '').toLowerCase() !== 'mgmt' && String(u.code || '').toUpperCase() !== 'MGMT');
     let modalEl = document.getElementById('business-modal');
     if (!modalEl) {
         modalEl = document.createElement('div');
@@ -604,10 +650,13 @@ window.openAddStaffModal = () => {
                     <input type="text" id="staff-modal-name" class="form-input" placeholder="e.g. Ramesh Kumar">
                 </div>
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Payroll Legal Entity *</label>
-                    <select id="staff-modal-org" class="form-select">
+                    <label class="form-label">Payroll Legal Entity / Business Entity *</label>
+                    <select id="staff-modal-org" class="form-select" onchange="window.onStaffOrgChange()">
                         ${orgOptionsHtml}
                     </select>
+                    <div id="staff-modal-mgmt-note" style="display: none; margin-top: 6px; padding: 7px 10px; border-radius: 6px; background: rgba(34,197,94,0.10); border: 1px solid rgba(34,197,94,0.28); color: #4ade80; font-size: 12px;">
+                        Corporate Management selected — defaults to <strong>Corporate Management (MGMT)</strong> with <strong>full access to all modules &amp; portals</strong>.
+                    </div>
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
@@ -624,7 +673,7 @@ window.openAddStaffModal = () => {
                     <div class="form-group">
                         <label class="form-label">Assigned Location *</label>
                         <select id="staff-modal-unit" class="form-select">
-                            ${units.map(u => `<option value="${escapeHTML(u.id)}">${escapeHTML(u.name)}</option>`).join('')}
+                            ${branchUnits.length > 0 ? branchUnits.map(u => `<option value="${escapeHTML(u.id)}">${escapeHTML(u.name)}</option>`).join('') : `<option value="">No branch locations created yet</option>`}
                         </select>
                     </div>
                 </div>
@@ -646,26 +695,37 @@ window.openAddStaffModal = () => {
         </div>
     `;
     modalEl.classList.add('open');
+    window.onStaffOrgChange();
 };
 
 window.saveNewStaff = async () => {
     const name = document.getElementById('staff-modal-name').value.trim();
-    const role = document.getElementById('staff-modal-role').value;
-    const selectedUnitId = document.getElementById('staff-modal-unit').value || 'unit-1';
+    const orgSel = document.getElementById('staff-modal-org');
+    const orgCode = orgSel ? orgSel.value : '';
+    const isMgmtEntity = Boolean(orgSel && orgSel.options[orgSel.selectedIndex]?.dataset?.isMgmt === '1');
+    let role = document.getElementById('staff-modal-role').value;
+    let selectedUnitId = document.getElementById('staff-modal-unit').value;
     const empId = document.getElementById('staff-modal-id').value.trim();
     const pass = document.getElementById('staff-modal-pass').value.trim();
 
+    if (isMgmtEntity) {
+        selectedUnitId = 'mgmt';
+        if (role !== 'admin') role = 'Top Management';
+    }
     if (!name || !empId || !pass) {
         showToast('Please enter full name, employee ID, and password', 'error');
+        return;
+    }
+    if (!selectedUnitId) {
+        showToast('Please select an Assigned Location (or create one first)', 'error');
         return;
     }
 
     showLoading('Creating staff account...');
     try {
         const db = getDB();
-        const orgCode = document.getElementById('staff-modal-org') ? document.getElementById('staff-modal-org').value : 'ORG_RESTAURANT';
         const roleLc = role.toLowerCase();
-        const isMgmt = (roleLc === 'top management' || roleLc === 'admin');
+        const isMgmt = isMgmtEntity || (roleLc === 'top management' || roleLc === 'admin');
         const dbUnitId = isMgmt ? 'mgmt' : selectedUnitId;
 
         const apiPayload = {
