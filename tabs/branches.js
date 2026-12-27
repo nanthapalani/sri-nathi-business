@@ -1619,7 +1619,7 @@ window.openBranchModal = (mode, branchData = null) => {
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
                             <input type="checkbox" id="branch-addon-kudagu" ${dKudAddon ? 'checked' : ''} style="accent-color: var(--accent);" onchange="window.toggleBranchKudaguSection(this.checked)">
-                            <span>Enable Kudagu Coffee Split Billing Add-On (Tea/Coffee/Snacks billed under KCF-)</span>
+                            <span>Enable Kudagu Coffee Split Billing Add-On (Tea/Coffee/Snacks billed under KDU-)</span>
                         </label>
                     </div>
                 </div>
@@ -2132,7 +2132,7 @@ window.openDateTrackModal = (unitId) => {
             </div>
             <div class="modal-body" style="padding: 24px;">
                 <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 16px 0; line-height: 1.5;">
-                    Configure the commercial start and end date tracking window for this unit and its co-located Kudagu sub-entity (${escapeHTML(unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01')}).
+                    Configure the commercial start and end date tracking window for this unit and its co-located Kudagu sub-entity (${escapeHTML(unit.kudagu_unit_code || unit.kudaguUnitCode || 'KDU-01')}).
                 </p>
 
                 <div class="form-group" style="margin-bottom: 14px;">
