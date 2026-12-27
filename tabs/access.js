@@ -442,12 +442,12 @@ const renderPermissionsDrawerHTML = () => {
     const u = aclState.users.find(x => String(x.id).toLowerCase() === String(aclState.drawerUserId).toLowerCase());
     if (!u) return '';
     const draft = aclState.drawerDraft;
-    const isMgmtLocked = false;
+    const isMgmtLocked = Boolean(u.is_mgmt_locked);
     const db = getDB();
     const branchUnits = (db.units || []).filter(un => String(un.id || '').toLowerCase() !== 'mgmt' && String(un.code || '').toUpperCase() !== 'MGMT');
     const q = aclState.drawerSearch.trim().toLowerCase();
     const portalItems = getPortalItemsFromCatalog();
-    const isAllLocked = false;
+    const isAllLocked = isMgmtLocked;
 
     return `
         <div class="acl-drawer-backdrop" onclick="window.closeUserPermissionsDrawer()">
@@ -466,7 +466,7 @@ const renderPermissionsDrawerHTML = () => {
                             <input type="checkbox" ${draft.full_access ? 'checked' : ''} ${isMgmtLocked ? 'disabled' : ''} onchange="window.setDrawerFullAccess(this.checked)">
                             <span class="int-switch-slider"></span>
                         </span>
-                        Full Access ${isMgmtLocked ? '<span class="status-badge badge-active" style="font-size:10px;">MGMT Locked</span>' : ''}
+                        Full Access ${isMgmtLocked ? '<span class="status-badge badge-active" style="font-size:10px;">Admin Locked</span>' : ''}
                     </label>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                         ${!isMgmtLocked ? `
@@ -609,7 +609,7 @@ const renderPermissionsDrawerHTML = () => {
 
                 <div class="acl-drawer-foot">
                     ${isMgmtLocked ? `
-                        <span style="font-size:12px;color:var(--text-muted);">Corporate Management accounts always hold Full Access.</span>
+                        <span style="font-size:12px;color:var(--text-muted);">Primary Admin (102) always holds Full Access.</span>
                         <button type="button" class="btn btn-secondary" onclick="window.closeUserPermissionsDrawer()">Close</button>
                     ` : `
                         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
