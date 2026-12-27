@@ -17,16 +17,16 @@ import { initSync, syncBackend } from './sync.js?v=3';
 import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
-import { renderOverviewTab } from './tabs/overview.js?v=37';
-import { renderBranchesTab } from './tabs/branches.js?v=37';
-import { renderDataStudioTab } from './tabs/data_studio.js?v=34';
-import { renderAccessTab } from './tabs/access.js?v=38';
-import { renderSessionsTab } from './tabs/sessions.js?v=35';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=38';
-import { renderBrandingTab } from './tabs/branding.js?v=34';
-import { renderActivityTab } from './tabs/activity.js?v=34';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=37';
-import { renderArchiveTab } from './tabs/archive.js?v=34';
+import { renderOverviewTab } from './tabs/overview.js?v=38';
+import { renderBranchesTab } from './tabs/branches.js?v=38';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=35';
+import { renderAccessTab } from './tabs/access.js?v=39';
+import { renderSessionsTab } from './tabs/sessions.js?v=36';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=39';
+import { renderBrandingTab } from './tabs/branding.js?v=35';
+import { renderActivityTab } from './tabs/activity.js?v=35';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=38';
+import { renderArchiveTab } from './tabs/archive.js?v=35';
 
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE
@@ -482,7 +482,6 @@ export const openModal = (type, mode = 'add', data = null) => {
                 <select id="modal-menu-org" class="form-select" style="font-weight: 500;">
                     ${menuGroupOptions.map(opt => `<option value="${escapeHTML(opt.value)}" ${orgVal === opt.value ? 'selected' : ''}>${escapeHTML(opt.label)}</option>`).join('')}
                 </select>
-                <div style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Determines which Business Group billing ledger this item belongs to.</div>
             </div>
             <div class="form-group" style="margin-bottom: 14px;">
                 <label class="form-label">Product Name *</label>
@@ -512,7 +511,6 @@ export const openModal = (type, mode = 'add', data = null) => {
                 <div class="form-group">
                     <label class="form-label">Item Code (Numerical Only) *</label>
                     <input type="text" id="modal-menu-code" class="form-input code-mono" value="${escapeHTML(item.itemCode || item.item_number || item.id || '')}" placeholder="e.g. 1001" oninput="window.validateItemCode(this.value, '${escapeHTML(item.id || '')}')">
-                    <div id="modal-menu-code-msg" style="font-size: 11px; margin-top: 4px; color: var(--text-muted);">Code must be strictly numbers.</div>
                 </div>
             </div>
         `;

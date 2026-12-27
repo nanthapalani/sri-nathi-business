@@ -290,7 +290,6 @@ export const renderActivityTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>System Audit &amp; Activity Trail</h1>
-                    <p>Immutable cryptographic transaction records, administrative mutations, security alerts, and webhook/email dispatch logs.</p>
                 </div>
                 <div class="page-header-actions">
                     <span class="status-badge" style="background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">
@@ -335,7 +334,7 @@ export const renderActivityTab = () => {
                     <div>
                         <h3>Ledger Event Stream</h3>
                         <div id="activity-count-label" class="bento-card-subtitle">
-                            Showing ${Math.min(filtered.length, 150)} of ${filtered.length} matching events · Click any row to open the Diff &amp; Metadata Inspector
+                            Showing ${Math.min(filtered.length, 150)} of ${filtered.length} matching events
                         </div>
                     </div>
                     <span class="system-pulse-pill"><span class="pulse-indicator"></span> Immutable Ledger</span>

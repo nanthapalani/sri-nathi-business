@@ -551,7 +551,6 @@ export const renderInfrastructureTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>System Reliability &amp; Live Telemetry</h1>
-                    <p>100% live PostgreSQL probes, external anchor latency, hardware terminal posture, compliance exposure, and snapshot archives.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.refreshInfrastructureTelemetry()">
@@ -666,7 +665,6 @@ export const renderInfrastructureTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Backend Subsystem Probes</h3>
-                            <div class="bento-card-subtitle">Live status of database, WebSocket bus, migrations, and corporate identity</div>
                         </div>
                     </div>
                     <div class="bento-card-body">
@@ -701,7 +699,6 @@ export const renderInfrastructureTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Compliance Exposure Score</h3>
-                            <div class="bento-card-subtitle">Live PII &amp; security posture assessment</div>
                         </div>
                         ${compRisk ? `<span class="status-badge ${compRisk.badge}">${escapeHTML(compRisk.label)}</span>` : `<span class="status-badge badge-warning">${state.complianceLoaded ? 'Unavailable' : 'Checking...'}</span>`}
                     </div>
@@ -720,7 +717,6 @@ export const renderInfrastructureTab = () => {
                                     <span class="tabular-nums" style="font-family: var(--font-heading); font-size: 32px; font-weight: 800; color: ${compRisk.color};">
                                         ${escapeHTML(rawScore)}<span style="font-size: 15px; font-weight: 600; color: var(--text-muted);"> / 100</span>
                                     </span>
-                                    <span style="font-size: 12px; color: var(--text-muted);">Lower score = lower PII exposure</span>
                                 </div>
                                 <div style="height: 8px; border-radius: 9999px; background: var(--bg-surface-secondary); border: 1px solid var(--border); overflow: hidden;">
                                     <div style="height: 100%; width: ${Math.min(100, Math.max(0, rawScore))}%; background: ${compRisk.color}; transition: width 0.3s ease;"></div>
@@ -754,7 +750,6 @@ export const renderInfrastructureTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Branch Fleet &amp; Terminal Connectivity</h3>
-                            <div class="bento-card-subtitle">Real branch nodes from PostgreSQL with verified activity timestamps</div>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.syncAllUnits()">
                             ${icons.refresh} Verify Fleet
@@ -837,7 +832,6 @@ export const renderInfrastructureTab = () => {
                             <div class="action-card-icon badge-blue">${icons.server}</div>
                             <div>
                                 <div class="action-card-title">Optimize Storage &amp; Query Speed</div>
-                                <div class="action-card-desc">Verify DB latency &amp; trigger cache refresh</div>
                             </div>
                         </div>
 
@@ -845,7 +839,6 @@ export const renderInfrastructureTab = () => {
                             <div class="action-card-icon badge-green">${icons.refresh}</div>
                             <div>
                                 <div class="action-card-title">Flush Pending Transaction Queue</div>
-                                <div class="action-card-desc">Sync outstanding offline mutations (${offlineQueueCount} queued)</div>
                             </div>
                         </div>
 
@@ -853,7 +846,6 @@ export const renderInfrastructureTab = () => {
                             <div class="action-card-icon badge-orange">${icons.access}</div>
                             <div>
                                 <div class="action-card-title">Purge Expired Auth Sessions</div>
-                                <div class="action-card-desc">Reclaim active memory and retire obsolete tokens</div>
                             </div>
                         </div>
 
@@ -861,7 +853,6 @@ export const renderInfrastructureTab = () => {
                             <div class="action-card-icon" style="background: var(--danger-bg); color: var(--danger);">${icons.trash}</div>
                             <div>
                                 <div class="action-card-title">Re-hydrate Client Cache</div>
-                                <div class="action-card-desc">Clear local browser cache and reload verified cloud records</div>
                             </div>
                         </div>
                     </div>
@@ -872,7 +863,6 @@ export const renderInfrastructureTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Disaster Recovery &amp; Enterprise Snapshots</h3>
-                            <div class="bento-card-subtitle">SHA-256 verified point-in-time archive snapshots generated from live state</div>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" onclick="window.triggerLiveBackup()">
                             ${icons.plus} New Snapshot Backup

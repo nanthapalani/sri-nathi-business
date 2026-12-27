@@ -980,7 +980,6 @@ export const renderSessionsTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Sessions &amp; Logins Telemetry</h1>
-                    <p>Real-time user session visibility, client IP &amp; network zone posture, location telemetry, and remote session revocation across all portals.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportSessionsCSV()">

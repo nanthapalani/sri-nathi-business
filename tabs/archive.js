@@ -19,7 +19,6 @@ export const renderArchiveTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Data Archive / Recycle Bin</h1>
-                    <p>View soft-deleted records across enterprise modules. Restore records to active state or permanently purge them.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" onclick="window.loadArchiveData()" class="btn btn-secondary">

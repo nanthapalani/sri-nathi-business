@@ -193,7 +193,6 @@ export const renderAccessTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>User Roles &amp; Access Permissions</h1>
-                    <p>Role-based access matrix, terminal device bindings, and staff account lifecycle management.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.navigateTab('sessions')">
@@ -245,9 +244,6 @@ export const renderAccessTab = () => {
                 <div class="bento-card-header">
                     <div>
                         <h3>Role-Based Access Control (RBAC) Matrix</h3>
-                        <div class="bento-card-subtitle">
-                            Control module accessibility per organizational role. Changes apply across all branch terminals upon synchronization.
-                        </div>
                     </div>
                     <button type="button" class="btn btn-sm btn-primary" onclick="window.saveRbacMatrix()">
                         ${icons.check} Save Matrix
@@ -288,9 +284,6 @@ export const renderAccessTab = () => {
                 <div class="bento-card-header" style="flex-wrap: wrap;">
                     <div>
                         <h3>Authorized Staff &amp; Terminal Device Bindings</h3>
-                        <div class="bento-card-subtitle">
-                            Reset hardware terminal device bindings, lock or unlock credentials, or remove staff accounts.
-                        </div>
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                         <div style="position: relative; width: 220px;">

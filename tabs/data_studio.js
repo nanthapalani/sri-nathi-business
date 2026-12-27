@@ -89,7 +89,6 @@ export const renderDataStudioTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Master Data Explorer</h1>
-                    <p>Inspect and audit IT governance tables: business groups, locations, change history, and system audit logs.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportStudioTableCSV()">

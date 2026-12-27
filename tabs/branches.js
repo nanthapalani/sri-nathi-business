@@ -302,7 +302,6 @@ export const renderBranchesTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Business Group &amp; Location</h1>
-                    <p>Manage parent Business Groups (including Nantha Ventures MGMT), physical Locations &amp; Unit Codes, WEF governance, and fleet telemetry.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.fetchBranchesFleetData(true)">
@@ -373,7 +372,6 @@ export const renderBranchesTab = () => {
             <div class="section-toolbar-header">
                 <div class="section-toolbar-title">
                     <h2>Business Groups Directory</h2>
-                    <p>Corporate holding &amp; operating divisions. MGMT is strictly a Business Group and never a physical Location.</p>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <button type="button" class="pill-btn ${activeGroupFilter === 'ALL' ? 'active' : ''}" onclick="window.setBranchesGroupFilter('ALL')">
@@ -577,7 +575,6 @@ export const renderBranchesTab = () => {
                             ${units.length} of ${allUnits.length}
                         </span>
                     </h2>
-                    <p>Physical operating branches indexed by Unit Code (e.g., U11, U12, UK01) and mapped to a parent Business Group.</p>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <div style="position: relative; width: 220px;">
@@ -808,9 +805,6 @@ export const renderBranchesTab = () => {
                 <div class="bento-card-header">
                     <div>
                         <h3>Live Location Telemetry &amp; Heartbeat Strip</h3>
-                        <div class="bento-card-subtitle">
-                            Real-time node status from telemetry config-state · ${escapeHTML(posture.active_sessions ?? 1)} active session(s) · ${escapeHTML(posture.ws_connections ?? 0)} WebSocket node(s)
-                        </div>
                     </div>
                     <span class="status-badge ${operationalCount > 0 ? 'badge-active' : 'badge-warning'}">
                         <span class="pulse-indicator"></span>
@@ -841,9 +835,6 @@ export const renderBranchesTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Fleet Golden Profile &amp; Config Drift</h3>
-                            <div class="bento-card-subtitle">
-                                ${goldenProfile ? `Baseline: ${escapeHTML(goldenProfile.profile_name || 'default')} (v${escapeHTML(goldenProfile.version ?? 1)})` : 'Baseline golden configuration profile & location drift audit'}
-                            </div>
                         </div>
                         <div style="display: flex; gap: 6px;">
                             <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectGoldenProfile()">
@@ -919,7 +910,6 @@ export const renderBranchesTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Feature Flags Matrix</h3>
-                            <div class="bento-card-subtitle">Live capability toggles synchronized across POS &amp; business consoles</div>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.openFeatureFlagsDrawer()">
                             ${icons.externalLink} Drawer View
@@ -1526,7 +1516,6 @@ window.openBranchModal = (mode, branchData = null) => {
                     <div class="form-group">
                         <label class="form-label">Unit Code *</label>
                         <input type="text" id="branch-unit-code" class="form-input code-mono" style="text-transform: uppercase; font-weight: 700;" value="${escapeHTML(dUnitCode)}" placeholder="e.g. U11, UK01" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, ''); window.validateBranchUnitCode(this.value, '${escapeHTML(data.id || '')}')">
-                        <div id="branch-unit-code-msg" style="font-size: 11px; color: var(--text-muted);">Unique code (MGMT disallowed)</div>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Location Name *</label>
@@ -1577,7 +1566,6 @@ window.openBranchModal = (mode, branchData = null) => {
                     <div class="form-group" style="margin-bottom: 10px;">
                         <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code *</label>
                         <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="e.g. KCF-01 or KCF-SNR-01">
-                        <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 3px;">Every branch can house a co-located Kudagu sub-unit for beverage/sweets split billing.</div>
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                         <div class="form-group" style="margin-bottom: 0;">
@@ -1787,7 +1775,6 @@ window.openEditGovernanceModal = ({ entityType, entityId, entityLabel, endpoint,
                             ${icons.edit}
                             <span>Correction</span>
                         </div>
-                        <div class="gov-choice-desc">Fix a clerical mistake or typo in the current record.</div>
                     </button>
 
                     <button type="button" id="gov-choice-update" class="gov-choice-card" onclick="window.selectGovernanceMode('UPDATE')">
@@ -1795,7 +1782,6 @@ window.openEditGovernanceModal = ({ entityType, entityId, entityLabel, endpoint,
                             ${icons.shield}
                             <span>Update (WEF)</span>
                         </div>
-                        <div class="gov-choice-desc">Official change taking effect from a specific date (With Effect From).</div>
                     </button>
                 </div>
 

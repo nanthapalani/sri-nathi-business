@@ -412,7 +412,6 @@ const renderEmailRoutingSubTab = (st, icons) => {
                 <div class="bento-card-header">
                     <div>
                         <h3>Microsoft 365 Shared Mailboxes (&ldquo;Send As&rdquo;)</h3>
-                        <div class="bento-card-subtitle">Route outbound system email through dedicated identity aliases</div>
                     </div>
                     <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceConfigDrawer('smtp_email')">
                         ${icons.settings || icons.refresh} SMTP Settings
@@ -423,7 +422,7 @@ const renderEmailRoutingSubTab = (st, icons) => {
                         <div class="property-row" style="padding: 12px 0;">
                             <div style="min-width:0;">
                                 <div class="property-label">${escapeHTML(r.label)}</div>
-                                <div class="property-desc">${escapeHTML(r.desc)} · <code class="code-mono">${escapeHTML(r.email)}</code></div>
+                                <div class="property-desc"><code class="code-mono">${escapeHTML(r.email)}</code></div>
                             </div>
                             <button type="button" class="btn btn-sm btn-secondary" onclick="window.selectEmailTestRoute('${r.key}')">
                                 Send Test
@@ -436,7 +435,6 @@ const renderEmailRoutingSubTab = (st, icons) => {
                 <div class="bento-card-header">
                     <div>
                         <h3>Live Route Tester</h3>
-                        <div class="bento-card-subtitle">Dispatch a real verification email to confirm Send-As permissions</div>
                     </div>
                 </div>
                 <div class="bento-card-body">
@@ -471,7 +469,6 @@ const renderWebhookStudioSubTab = (st, icons) => {
             <div class="bento-card-header" style="flex-wrap:wrap;">
                 <div>
                     <h3>Outbound Webhook Rules</h3>
-                    <div class="bento-card-subtitle">SSRF-guarded HTTP event subscriptions with encrypted HMAC-SHA256 signing</div>
                 </div>
                 <button type="button" class="btn btn-primary" onclick="window.openWebhookRuleModal(null)">
                     + New Webhook Rule
@@ -567,7 +564,6 @@ const renderDeliveryLogsSubTab = (st, icons) => {
             <div class="bento-card-header" style="flex-wrap:wrap;">
                 <div>
                     <h3>Webhook Delivery Logs &amp; Replay</h3>
-                    <div class="bento-card-subtitle">Inspect HTTP responses, latency, and replay failed deliveries</div>
                 </div>
                 <button type="button" class="btn btn-secondary" onclick="window.replayAllFailedWebhooks()">
                     ${icons.refresh} Replay Failed (24h)
@@ -659,7 +655,6 @@ export const renderIntegrationsTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Connected Services &amp; Gateways</h1>
-                    <p>Encrypted PostgreSQL credential vault, live service health probes, M365 mail routing, and Webhook Studio.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-secondary" onclick="window.exportRedactedIntegrations()" title="Download config without secrets">

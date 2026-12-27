@@ -277,7 +277,6 @@ export const renderOverviewTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>IT Operations Overview</h1>
-                    <p>Live PostgreSQL health, active sessions, location nodes, connected services, and governance audit telemetry.</p>
                 </div>
                 <div class="page-header-actions">
                     <span class="system-pulse-pill" title="PostgreSQL & WebSocket sync status">
@@ -357,7 +356,6 @@ export const renderOverviewTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Platform Services Health</h3>
-                            <div class="bento-card-subtitle">Live status probes from PostgreSQL &amp; FastAPI runtime</div>
                         </div>
                         <span class="status-badge ${overviewState.loading ? 'badge-warning' : 'badge-active'}">
                             ${overviewState.loading ? 'Probing...' : `${services.length} Service${services.length === 1 ? '' : 's'}`}
@@ -392,7 +390,6 @@ export const renderOverviewTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Action Queue</h3>
-                            <div class="bento-card-subtitle">Sync backlog &amp; inactive node checks</div>
                         </div>
                         <span class="status-badge ${totalSyncPending + inactiveUnitsCount > 0 ? 'badge-warning' : 'badge-active'} tabular-nums">
                             ${totalSyncPending + inactiveUnitsCount > 0 ? 'Review' : 'Clear'}
@@ -410,7 +407,6 @@ export const renderOverviewTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>IT Administration Modules</h3>
-                            <div class="bento-card-subtitle">Direct access to infrastructure, identity, gateways, and governance</div>
                         </div>
                     </div>
                     <div class="bento-card-body">
@@ -435,7 +431,6 @@ export const renderOverviewTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Users &amp; Last Login Posture</h3>
-                            <div class="bento-card-subtitle">Live presence, active portals, IP address, and location for every user</div>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.navigateTab('sessions')">
                             ${icons.shield} Manage All Sessions &rarr;
@@ -505,7 +500,6 @@ export const renderOverviewTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Recent Audit Events</h3>
-                            <div class="bento-card-subtitle">Latest configuration &amp; security mutations from PostgreSQL</div>
                         </div>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.navigateTab('activity')">
                             ${icons.activity} Full Audit Trail

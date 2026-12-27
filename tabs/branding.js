@@ -30,7 +30,6 @@ export const renderBrandingTab = () => {
             <div class="page-header-block">
                 <div class="page-title-text">
                     <h1>Corporate Brand &amp; Legal Profile</h1>
-                    <p>Manage legal registered entities, official tax identifiers, invoice receipts footer, and brand identity.</p>
                 </div>
                 <div class="page-header-actions">
                     <button type="button" class="btn btn-primary" onclick="window.saveBrandingSettings()">
@@ -87,14 +86,12 @@ export const renderBrandingTab = () => {
                     <div class="bento-card-header">
                         <div>
                             <h3>Legal Business Details</h3>
-                            <div class="bento-card-subtitle">Registered commercial identity, statutory tax numbers, and receipt footer configuration.</div>
                         </div>
                     </div>
                     <div class="bento-card-body">
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
                                 <div class="property-label">Brand / Display Name</div>
-                                <div class="property-desc">Public display name printed on customer receipts and partner channels.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-name" class="form-input" value="${escapeHTML(companyName)}">
@@ -104,7 +101,6 @@ export const renderBrandingTab = () => {
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
                                 <div class="property-label">Legal Registered Entity Name</div>
-                                <div class="property-desc">Official registered company name for legal tax filing and GSTIN registration.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-legal" class="form-input" value="${escapeHTML(legalEntity)}" placeholder="e.g. Sri Nathi Private Limited">
@@ -114,7 +110,6 @@ export const renderBrandingTab = () => {
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
                                 <div class="property-label">Corporate Registered GSTIN</div>
-                                <div class="property-desc">Central 15-digit Goods and Services Tax Identification Number.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-gstin" class="form-input code-mono" value="${escapeHTML(gstin)}" placeholder="Enter 15-digit GSTIN">
@@ -124,7 +119,6 @@ export const renderBrandingTab = () => {
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
                                 <div class="property-label">Central FSSAI License Number</div>
-                                <div class="property-desc">Food Safety and Standards Authority of India central registration number.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-fssai" class="form-input code-mono" value="${escapeHTML(fssai)}" placeholder="Enter 14-digit FSSAI number">
@@ -134,7 +128,6 @@ export const renderBrandingTab = () => {
                         <div class="property-row" style="flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
                                 <div class="property-label">Primary Operating Currency</div>
-                                <div class="property-desc">Base currency used for all point-of-sale terminals and invoice ledgers.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <input type="text" id="brand-currency" class="form-input" value="${escapeHTML(currency)}" placeholder="INR (₹)">
@@ -144,7 +137,6 @@ export const renderBrandingTab = () => {
                         <div class="property-row" style="align-items: flex-start; flex-wrap: wrap; gap: 16px;">
                             <div style="flex: 1; min-width: 240px;">
                                 <div class="property-label">Official Receipt Footer Text</div>
-                                <div class="property-desc">Custom message and compliance note printed at the bottom of customer receipts.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
                                 <textarea id="brand-receipt-footer" class="form-input" rows="3">${escapeHTML(receiptFooter)}</textarea>
