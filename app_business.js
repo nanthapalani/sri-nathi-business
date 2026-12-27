@@ -18,7 +18,7 @@ import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=39';
-import { renderBranchesTab } from './tabs/branches.js?v=44';
+import { renderBranchesTab } from './tabs/branches.js?v=45';
 import { renderDevicesTab } from './tabs/devices.js?v=2';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=36';
 import { renderAccessTab } from './tabs/access.js?v=44';

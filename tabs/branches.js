@@ -1720,7 +1720,7 @@ window.saveBranch = async (mode) => {
         bill_prefix: billPrefix,
         location_type: locationType,
         has_catering_addon: hasCateringAddon,
-        has_kudagu_addon: hasKudAddon,
+        has_kudagu_addon: hasKudaguAddon,
         kudagu_unit_code: kudaguUnitCode,
         operating_start_date: operatingStartDate,
         operating_end_date: operatingEndDate
