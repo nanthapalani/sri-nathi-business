@@ -539,17 +539,26 @@ const renderPermissionsDrawerHTML = () => {
                                 <span>Location Scope</span>
                                 <span class="acl-sec-count">${draft.allowed_unit_ids.includes('*') ? 'All Locations' : `${draft.allowed_unit_ids.length} selected`}</span>
                             </div>
-                            <div style="padding:10px 14px; display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border);">
-                                <label class="acl-scope-chip">
-                                    <input type="checkbox" ${draft.allowed_unit_ids.includes('*') ? 'checked' : ''} onchange="window.toggleDrawerUnitScope('*', this.checked)">
-                                    All Locations
+                            <div style="padding:10px 14px; display:flex; flex-direction:column; gap:10px; border-top:1px solid var(--border);">
+                                <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 10px; border-radius:6px; background:var(--bg-surface-secondary); border:1px solid var(--border); cursor:${isMgmtLocked ? 'not-allowed' : 'pointer'}; font-size:12px;">
+                                    <span>All Branches on Company Network &amp; Asset ${infoIcon('When ON, this user can access all branches while connected inside a trusted company subnet on an Endpoint Central managed device, keeping their assigned portal toggles unchanged.')}</span>
+                                    <span class="int-switch" style="transform:scale(0.88);">
+                                        <input type="checkbox" ${draft.allow_all_branches_on_corp_network !== false ? 'checked' : ''} ${isMgmtLocked ? 'disabled' : ''} onchange="window.toggleDrawerCorpNetworkAccess(this.checked)">
+                                        <span class="int-switch-slider"></span>
+                                    </span>
                                 </label>
-                                ${branchUnits.map(un => `
+                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
                                     <label class="acl-scope-chip">
-                                        <input type="checkbox" ${draft.allowed_unit_ids.includes(un.id) ? 'checked' : ''} ${draft.allowed_unit_ids.includes('*') ? 'disabled' : ''} onchange="window.toggleDrawerUnitScope('${escapeHTML(un.id)}', this.checked)">
-                                        ${escapeHTML(un.code || un.id)} · ${escapeHTML(un.name)}
+                                        <input type="checkbox" ${draft.allowed_unit_ids.includes('*') ? 'checked' : ''} onchange="window.toggleDrawerUnitScope('*', this.checked)">
+                                        All Locations
                                     </label>
-                                `).join('')}
+                                    ${branchUnits.map(un => `
+                                        <label class="acl-scope-chip">
+                                            <input type="checkbox" ${draft.allowed_unit_ids.includes(un.id) ? 'checked' : ''} ${draft.allowed_unit_ids.includes('*') ? 'disabled' : ''} onchange="window.toggleDrawerUnitScope('${escapeHTML(un.id)}', this.checked)">
+                                            ${escapeHTML(un.code || un.id)} · ${escapeHTML(un.name)}
+                                        </label>
+                                    `).join('')}
+                                </div>
                             </div>
                         </div>
                     ` : ''}
@@ -908,6 +917,7 @@ window.openUserPermissionsDrawer = async (empId) => {
     aclState.drawerDraft = {
         full_access: Boolean(u.full_access),
         allowed_unit_ids: [...(u.allowed_unit_ids || [])],
+        allow_all_branches_on_corp_network: u.allow_all_branches_on_corp_network !== false,
         permissions: JSON.parse(JSON.stringify(u.permissions || {})),
         revoke_sessions: false,
     };
@@ -1020,6 +1030,12 @@ window.setDrawerPermExpiry = (rkey, dateStr) => {
         expires_at: dateStr ? `${dateStr}T23:59:59Z` : null,
     };
     aclState.drawerDirtyCount += 1;
+};
+window.toggleDrawerCorpNetworkAccess = (enabled) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.allow_all_branches_on_corp_network = Boolean(enabled);
+    aclState.drawerDirtyCount += 1;
+    rerenderDrawer();
 };
 window.toggleDrawerUnitScope = (unitId, checked) => {
     if (!aclState.drawerDraft) return;

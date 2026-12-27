@@ -1277,6 +1277,11 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                     </div>
                 </div>
 
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label">Trusted Network Subnets (CIDR) ${infoIcon('Comma-separated IPv4/IPv6 CIDRs representing this entity network. Users on an Endpoint Central asset inside this network unlock all branches with their assigned console toggles.')}</label>
+                    <input type="text" id="group-network-cidrs" class="form-input code-mono" value="${escapeHTML(data.network_cidrs || '')}" placeholder="Optional">
+                </div>
+
                 <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px;">
                     <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); cursor: pointer;">
                         <input type="checkbox" id="group-is-management" ${isMgmt ? 'checked' : ''} style="accent-color: var(--accent);">
@@ -1311,6 +1316,7 @@ window.saveBusinessGroup = async (mode) => {
     const legalEntity = document.getElementById('group-legal-entity')?.value.trim() || name;
     const defaultBillPrefix = (document.getElementById('group-bill-prefix')?.value || '').trim().toUpperCase();
     const gstin = document.getElementById('group-gstin')?.value.trim();
+    const networkCidrs = document.getElementById('group-network-cidrs')?.value.trim() || null;
     const isManagement = Boolean(document.getElementById('group-is-management')?.checked || code === 'MGMT');
     const syncChildren = Boolean(document.getElementById('group-sync-children')?.checked);
 
@@ -1326,6 +1332,7 @@ window.saveBusinessGroup = async (mode) => {
         legal_entity: legalEntity,
         default_bill_prefix: defaultBillPrefix,
         gstin: gstin || null,
+        network_cidrs: networkCidrs,
         group_type: isManagement && mode === 'add' ? 'MANAGEMENT' : groupType,
         is_management: isManagement
     };
@@ -1571,6 +1578,11 @@ window.openBranchModal = (mode, branchData = null) => {
                     </div>
                 </div>
 
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label">Trusted Network Subnets (CIDR) ${infoIcon('Comma-separated IPv4/IPv6 CIDRs for this branch LAN/VPN/WAN. Users on an Endpoint Central asset inside this network unlock all branches with their assigned console toggles.')}</label>
+                    <input type="text" id="branch-network-cidrs" class="form-input code-mono" value="${escapeHTML(data.network_cidrs || '')}" placeholder="Optional">
+                </div>
+
                 <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 14px;">
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: ${dKudAddon ? '10px' : '8px'};">
                         <div style="display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; color: var(--text-primary);">
@@ -1694,6 +1706,7 @@ window.saveBranch = async (mode) => {
     }
     const operatingStartDate = document.getElementById('branch-date-start')?.value || '2024-01-01';
     const operatingEndDate = document.getElementById('branch-date-end')?.value || null;
+    const networkCidrs = document.getElementById('branch-network-cidrs')?.value.trim() || null;
 
     const payload = {
         id,
@@ -1715,7 +1728,8 @@ window.saveBranch = async (mode) => {
         has_kudagu_addon: hasKudaguAddon,
         kudagu_unit_code: kudaguUnitCode,
         operating_start_date: operatingStartDate,
-        operating_end_date: operatingEndDate
+        operating_end_date: operatingEndDate,
+        network_cidrs: networkCidrs
     };
 
     if (mode === 'edit') {
