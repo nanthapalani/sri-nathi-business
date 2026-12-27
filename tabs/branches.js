@@ -12,13 +12,7 @@ import {
     formatDateTime
 } from '../utils.js';
 
-const FALLBACK_GROUPS = [
-    { id: 'ORG_MGMT', code: 'MGMT', name: 'Nantha Ventures (MGMT)', short_name: 'Nantha Ventures', legal_entity: 'Nantha Ventures Pvt Ltd', default_bill_prefix: 'MGMT-', group_type: 'MANAGEMENT', color_token: 'navy', is_management: true, active: true },
-    { id: 'ORG_RESTAURANT', code: 'NH', name: 'Nathi Hospitality', short_name: 'Nathi Hospitality', legal_entity: 'Sri Nathi Restaurant', default_bill_prefix: 'SNR-', group_type: 'HOSPITALITY', color_token: 'emerald', is_management: false, active: true },
-    { id: 'ORG_CATERING', code: 'NC', name: 'Nathi Catering', short_name: 'Nathi Catering', legal_entity: 'Sri Nathi Catering Services', default_bill_prefix: 'SNC-', group_type: 'CATERING', color_token: 'gold', is_management: false, active: true },
-    { id: 'ORG_KUDAGU', code: 'KCF', name: 'Kudagu', short_name: 'Kudagu', legal_entity: 'Kudagu Coffee', default_bill_prefix: 'KCF-', group_type: 'CAFE', color_token: 'amber', is_management: false, active: true },
-    { id: 'ORG_DHABA', code: 'SND', name: 'Sri Nathi Dhaba', short_name: 'Dhaba', legal_entity: 'Sri Nathi Dhaba', default_bill_prefix: 'SND-', group_type: 'OPERATING', color_token: 'slate', is_management: false, active: true }
-];
+const FALLBACK_GROUPS = [];
 
 const getToken = () =>
     localStorage.getItem('sri_nathi_token') ||
@@ -69,9 +63,9 @@ const getTodayISO = () => {
 
 const getLiveGroups = () => {
     const db = getDB();
-    const live = Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
+    const live = Array.isArray(window.businessGroupsList)
         ? window.businessGroupsList
-        : (Array.isArray(db.business_groups) && db.business_groups.length > 0 ? db.business_groups : FALLBACK_GROUPS);
+        : (Array.isArray(db.business_groups) ? db.business_groups : []);
     return live.filter(g => g && !g.deleted_at);
 };
 
@@ -437,9 +431,9 @@ export const renderBranchesTab = () => {
                                     const pendingUpdate = group.pending_update || null;
                                     return `
                                         <tr style="${isSelected ? 'background: var(--accent-light);' : ''}">
-                                            <td>
-                                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                                    <span class="group-code-badge" style="background: ${style.bg}; color: ${style.fg}; border-color: ${style.border};">
+                                            <td style="min-width: 230px;">
+                                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;">
+                                                    <span class="group-code-badge" style="flex-shrink: 0; background: ${style.bg}; color: ${style.fg}; border-color: ${style.border};">
                                                         ${escapeHTML(gCode)}
                                                     </span>
                                                     <div>

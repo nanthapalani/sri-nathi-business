@@ -580,12 +580,7 @@ window.openAddStaffModal = () => {
     const groups = (db.business_groups || []).filter(g => g && g.active !== false);
     const orgOptionsHtml = groups.length > 0
         ? groups.map(g => `<option value="${escapeHTML(g.code || g.id)}">${escapeHTML(g.name || g.code || g.id)}</option>`).join('')
-        : `
-                        <option value="ORG_RESTAURANT">Sri Nathi Restaurant</option>
-                        <option value="ORG_CATERING">Sri Nathi Catering Services</option>
-                        <option value="ORG_DHABA">Sri Nathi Dhaba</option>
-                        <option value="ORG_KUDAGU">Kudagu Coffee</option>
-                        <option value="ORG_VENTURES">Nantha Ventures India Pvt Ltd (Corporate MGMT)</option>`;
+        : `<option value="">No business groups created yet</option>`;
     let modalEl = document.getElementById('business-modal');
     if (!modalEl) {
         modalEl = document.createElement('div');

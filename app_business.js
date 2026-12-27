@@ -18,9 +18,9 @@ import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=37';
-import { renderBranchesTab } from './tabs/branches.js?v=35';
+import { renderBranchesTab } from './tabs/branches.js?v=36';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=34';
-import { renderAccessTab } from './tabs/access.js?v=36';
+import { renderAccessTab } from './tabs/access.js?v=37';
 import { renderSessionsTab } from './tabs/sessions.js?v=35';
 import { renderIntegrationsTab } from './tabs/integrations.js?v=38';
 import { renderBrandingTab } from './tabs/branding.js?v=34';
@@ -31,13 +31,7 @@ import { renderArchiveTab } from './tabs/archive.js?v=34';
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE
 // ==========================================
-const FALLBACK_BUSINESS_GROUPS = [
-    { id: 'ORG_MGMT', code: 'MGMT', name: 'Nantha Ventures (MGMT)', short_name: 'Nantha Ventures', group_type: 'MANAGEMENT', default_bill_prefix: 'MGMT-', is_management: true, active: true },
-    { id: 'ORG_RESTAURANT', code: 'NH', name: 'Nathi Hospitality', short_name: 'Nathi Hospitality', group_type: 'HOSPITALITY', default_bill_prefix: 'SNR-', is_management: false, active: true },
-    { id: 'ORG_CATERING', code: 'NC', name: 'Nathi Catering', short_name: 'Nathi Catering', group_type: 'CATERING', default_bill_prefix: 'SNC-', is_management: false, active: true },
-    { id: 'ORG_KUDAGU', code: 'KCF', name: 'Kudagu', short_name: 'Kudagu', group_type: 'CAFE', default_bill_prefix: 'KCF-', is_management: false, active: true },
-    { id: 'ORG_DHABA', code: 'SND', name: 'Sri Nathi Dhaba', short_name: 'Dhaba', group_type: 'OPERATING', default_bill_prefix: 'SND-', is_management: false, active: true }
-];
+const FALLBACK_BUSINESS_GROUPS = [];
 
 const isRealLocation = (u) => {
     if (!u || typeof u !== 'object') return false;
@@ -59,9 +53,9 @@ const formatLocationLabel = (u) => {
 
 const getDynamicBusinessGroups = (includeInactive = false) => {
     const db = getDB();
-    const live = Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
+    const live = Array.isArray(window.businessGroupsList)
         ? window.businessGroupsList
-        : (Array.isArray(db.business_groups) && db.business_groups.length > 0 ? db.business_groups : FALLBACK_BUSINESS_GROUPS);
+        : (Array.isArray(db.business_groups) ? db.business_groups : []);
     return live.filter(g => g && !g.deleted_at && (includeInactive || g.active !== false));
 };
 window.getDynamicBusinessGroups = getDynamicBusinessGroups;
