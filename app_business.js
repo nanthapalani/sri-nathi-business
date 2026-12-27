@@ -12,7 +12,7 @@ import {
     renderEmptyState,
     escapeHTML
 } from './utils.js';
-import { initAuth } from './auth.js?v=2';
+import { initAuth } from './auth.js?v=3';
 import { initSync, syncBackend } from './sync.js?v=4';
 import { initSyncUI } from './sync_ui.js?v=1';
 

@@ -327,26 +327,70 @@ export const triggerBootSequence = (renderCallback) => {
 export const initAuth = async (renderCallback) => {
     window.renderAppCallback = renderCallback;
     const token = localStorage.getItem('sri_nathi_jwt_token');
-    if (token) {
+    const cachedUserRaw = localStorage.getItem('sri_nathi_session_user');
+    const hasLocalExp = (() => {
+        if (!token) return true;
+        try {
+            const parts = token.split('.');
+            if (parts.length !== 3) return false;
+            const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(atob(b64 + '='.repeat((4 - b64.length % 4) % 4)));
+            return Boolean(payload.exp && Date.now() >= payload.exp * 1000);
+        } catch (_) {
+            return false;
+        }
+    })();
+
+    if (token && !hasLocalExp) {
         try {
             const res = await fetch('/api/auth/session', {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (res.ok) {
                 const data = await res.json();
-                if (window.state) {
-                    window.state.currentUser = data.user;
+                const userObj = data.user || data.employee;
+                if (userObj) {
+                    localStorage.setItem('sri_nathi_session_user', JSON.stringify(userObj));
+                }
+                if (window.state && userObj) {
+                    window.state.currentUser = userObj;
                     window.state.allowedRoutes = data.allowedRoutes || [];
-                    window.state.activeUnitId = data.user.unitId || 'unit-1';
+                    window.state.activeUnitId = userObj.unitId || 'unit-1';
                 }
                 const loginContainer = document.getElementById('login-container');
                 if (loginContainer) loginContainer.style.display = 'none';
                 triggerBootSequence(renderCallback);
                 return;
             }
-        } catch (e) {}
+            if (res.status !== 401 && res.status !== 403 && cachedUserRaw) {
+                // Transient server/proxy error (e.g. restart/502): do not revoke valid unexpired session
+                const cachedUser = JSON.parse(cachedUserRaw);
+                if (window.state) {
+                    window.state.currentUser = cachedUser;
+                    window.state.activeUnitId = cachedUser.unitId || 'unit-1';
+                }
+                const loginContainer = document.getElementById('login-container');
+                if (loginContainer) loginContainer.style.display = 'none';
+                triggerBootSequence(renderCallback);
+                return;
+            }
+        } catch (e) {
+            if (cachedUserRaw) {
+                try {
+                    const cachedUser = JSON.parse(cachedUserRaw);
+                    if (window.state) {
+                        window.state.currentUser = cachedUser;
+                        window.state.activeUnitId = cachedUser.unitId || 'unit-1';
+                    }
+                    const loginContainer = document.getElementById('login-container');
+                    if (loginContainer) loginContainer.style.display = 'none';
+                    triggerBootSequence(renderCallback);
+                    return;
+                } catch (_) {}
+            }
+        }
     }
-    // If not authenticated, reveal standalone login screen on this domain
+    // If not authenticated or expired/revoked (401/403), reveal standalone login screen on this domain
     const bootLoader = document.getElementById('boot-loader');
     if (bootLoader) bootLoader.style.display = 'none';
     const loginContainer = document.getElementById('login-container');
