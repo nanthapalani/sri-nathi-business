@@ -1231,18 +1231,18 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
                 <div style="display: grid; grid-template-columns: 1fr 160px; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Business Group Name *</label>
-                        <input type="text" id="group-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="e.g. Nathi Hospitality">
+                        <input type="text" id="group-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Group Code *</label>
-                        <input type="text" id="group-code" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.code || '')}" placeholder="e.g. NH, MGMT" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, '')">
+                        <input type="text" id="group-code" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.code || '')}" placeholder="" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, '')">
                     </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Short Display Name</label>
-                        <input type="text" id="group-short-name" class="form-input" value="${escapeHTML(data.short_name || '')}" placeholder="e.g. Hospitality">
+                        <input type="text" id="group-short-name" class="form-input" value="${escapeHTML(data.short_name || '')}" placeholder="">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Group Classification</label>
@@ -1258,13 +1258,13 @@ window.openGroupModal = (mode = 'add', groupIdOrData = null) => {
 
                 <div class="form-group" style="margin-bottom: 14px;">
                     <label class="form-label">Legal Entity Name</label>
-                    <input type="text" id="group-legal-entity" class="form-input" value="${escapeHTML(data.legal_entity || '')}" placeholder="e.g. Sri Nathi Hospitality Pvt Ltd">
+                    <input type="text" id="group-legal-entity" class="form-input" value="${escapeHTML(data.legal_entity || '')}" placeholder="">
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Default Bill Prefix</label>
-                        <input type="text" id="group-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.default_bill_prefix || '')}" placeholder="e.g. SNR-" oninput="this.value = this.value.toUpperCase()">
+                        <input type="text" id="group-bill-prefix" class="form-input code-mono" style="text-transform: uppercase;" value="${escapeHTML(data.default_bill_prefix || '')}" placeholder="" oninput="this.value = this.value.toUpperCase()">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Group GSTIN</label>
@@ -1515,11 +1515,11 @@ window.openBranchModal = (mode, branchData = null) => {
                 <div style="display: grid; grid-template-columns: 160px 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Unit Code *</label>
-                        <input type="text" id="branch-unit-code" class="form-input code-mono" style="text-transform: uppercase; font-weight: 700;" value="${escapeHTML(dUnitCode)}" placeholder="e.g. U11, UK01" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, ''); window.validateBranchUnitCode(this.value, '${escapeHTML(data.id || '')}')">
+                        <input type="text" id="branch-unit-code" class="form-input code-mono" style="text-transform: uppercase; font-weight: 700;" value="${escapeHTML(dUnitCode)}" placeholder="" oninput="this.value = this.value.toUpperCase().replace(/\\s+/g, ''); window.validateBranchUnitCode(this.value, '${escapeHTML(data.id || '')}')">
                     </div>
                     <div class="form-group">
                         <label class="form-label">Location Name *</label>
-                        <input type="text" id="branch-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="e.g. Karur or Collector Office (Kudagu)">
+                        <input type="text" id="branch-name" class="form-input" value="${escapeHTML(data.name || '')}" placeholder="">
                     </div>
                 </div>
 
@@ -1536,7 +1536,7 @@ window.openBranchModal = (mode, branchData = null) => {
                     </div>
                     <div class="form-group">
                         <label class="form-label">Internal Unit ID *</label>
-                        <input type="text" id="branch-id" class="form-input code-mono" value="${escapeHTML(data.id || '')}" placeholder="e.g. unit-4 or u14" ${isEdit ? 'disabled' : ''} oninput="this.dataset.manualEdit='1'">
+                        <input type="text" id="branch-id" class="form-input code-mono" value="${escapeHTML(data.id || '')}" placeholder="" ${isEdit ? 'disabled' : ''} oninput="this.dataset.manualEdit='1'">
                     </div>
                 </div>
 
@@ -1565,7 +1565,7 @@ window.openBranchModal = (mode, branchData = null) => {
                     <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">Co-Located Kudagu Mapping &amp; Date Track</div>
                     <div class="form-group" style="margin-bottom: 10px;">
                         <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code *</label>
-                        <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="e.g. KCF-01 or KCF-SNR-01">
+                        <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="">
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                         <div class="form-group" style="margin-bottom: 0;">
@@ -1601,7 +1601,7 @@ window.openBranchModal = (mode, branchData = null) => {
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">GSTIN Number</label>
-                        <input type="text" id="branch-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="29XXXXX1234X1Z5">
+                        <input type="text" id="branch-gstin" class="form-input code-mono" value="${escapeHTML(data.gstin || '')}" placeholder="">
                     </div>
                     <div class="form-group">
                         <label class="form-label">FSSAI License No</label>
@@ -1802,7 +1802,7 @@ window.openEditGovernanceModal = ({ entityType, entityId, entityLabel, endpoint,
 
                 <div class="form-group" style="margin-bottom: 20px;">
                     <label class="form-label">Change Note / Reason (Optional)</label>
-                    <input type="text" id="gov-reason" class="form-input" placeholder="e.g. Fixed GSTIN typo, Revised bill prefix, Relocated branch">
+                    <input type="text" id="gov-reason" class="form-input" placeholder="">
                 </div>
 
                 <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-light); padding-top: 16px;">

@@ -446,7 +446,7 @@ const renderPermissionsDrawerHTML = () => {
                 </div>
 
                 <div style="padding:10px 18px; border-bottom:1px solid var(--border); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                    <input type="text" class="form-input" style="flex:1;min-width:180px;padding:6px 10px;font-size:12.5px;" placeholder="Filter options (e.g. refund, payroll, delete)..." value="${escapeHTML(aclState.drawerSearch)}" oninput="window.setDrawerSearch(this.value)">
+                    <input type="text" class="form-input" style="flex:1;min-width:180px;padding:6px 10px;font-size:12.5px;" placeholder="Filter options..." value="${escapeHTML(aclState.drawerSearch)}" oninput="window.setDrawerSearch(this.value)">
                 </div>
 
                 <div class="acl-drawer-body">
@@ -1025,7 +1025,7 @@ window.openAddStaffModal = () => {
             <div class="modal-body" style="padding: 24px;">
                 <div class="form-group" style="margin-bottom: 14px;">
                     <label class="form-label">Full Name *</label>
-                    <input type="text" id="staff-modal-name" class="form-input" placeholder="e.g. Ramesh Kumar">
+                    <input type="text" id="staff-modal-name" class="form-input" placeholder="">
                 </div>
                 <div class="form-group" style="margin-bottom: 14px;">
                     <label class="form-label">Business Entity *</label>

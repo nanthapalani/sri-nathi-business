@@ -137,9 +137,9 @@ const SERVICE_META = {
         accent: '#0284c7',
         desc: 'Automated Microsoft Graph OAuth backup uploads to OneDrive.',
         fields: [
-            { key: 'tenant_id', label: 'Azure Tenant ID', type: 'text', placeholder: 'contoso.onmicrosoft.com', mono: true },
-            { key: 'client_id', label: 'Azure App Client ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', mono: true },
-            { key: 'backup_folder', label: 'Target Archive Folder', type: 'text', placeholder: 'e.g. /Backups', mono: true },
+            { key: 'tenant_id', label: 'Azure Tenant ID', type: 'text', placeholder: '', mono: true },
+            { key: 'client_id', label: 'Azure App Client ID', type: 'text', placeholder: '', mono: true },
+            { key: 'backup_folder', label: 'Target Archive Folder', type: 'text', placeholder: '', mono: true },
             { key: 'auto_sync_interval_mins', label: 'Sync Interval (minutes)', type: 'number', placeholder: '30' }
         ],
         secretFields: [
@@ -1034,7 +1034,7 @@ window.openWebhookRuleModal = (ruleId = null) => {
         `
             <div class="form-group" style="margin-bottom:12px;">
                 <label class="form-label">Rule Name *</label>
-                <input id="wh-rule-name" class="form-input" value="${escapeHTML(existing?.name || '')}" placeholder="e.g. Payment Captured Alert">
+                <input id="wh-rule-name" class="form-input" value="${escapeHTML(existing?.name || '')}" placeholder="">
             </div>
             <div style="display:grid; grid-template-columns:1fr 120px; gap:10px; margin-bottom:12px;">
                 <div class="form-group">

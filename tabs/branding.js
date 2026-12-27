@@ -103,7 +103,7 @@ export const renderBrandingTab = () => {
                                 <div class="property-label">Legal Registered Entity Name</div>
                             </div>
                             <div style="width: min(340px, 100%);">
-                                <input type="text" id="brand-legal" class="form-input" value="${escapeHTML(legalEntity)}" placeholder="e.g. Sri Nathi Private Limited">
+                                <input type="text" id="brand-legal" class="form-input" value="${escapeHTML(legalEntity)}" placeholder="">
                             </div>
                         </div>
 

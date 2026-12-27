@@ -18,12 +18,12 @@ import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=38';
-import { renderBranchesTab } from './tabs/branches.js?v=38';
+import { renderBranchesTab } from './tabs/branches.js?v=39';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=35';
-import { renderAccessTab } from './tabs/access.js?v=40';
+import { renderAccessTab } from './tabs/access.js?v=41';
 import { renderSessionsTab } from './tabs/sessions.js?v=36';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=39';
-import { renderBrandingTab } from './tabs/branding.js?v=35';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=40';
+import { renderBrandingTab } from './tabs/branding.js?v=36';
 import { renderActivityTab } from './tabs/activity.js?v=35';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=38';
 import { renderArchiveTab } from './tabs/archive.js?v=35';
@@ -485,7 +485,7 @@ export const openModal = (type, mode = 'add', data = null) => {
             </div>
             <div class="form-group" style="margin-bottom: 14px;">
                 <label class="form-label">Product Name *</label>
-                <input type="text" id="modal-menu-name" class="form-input" value="${escapeHTML(item.name || '')}" placeholder="e.g. Masala Dosa">
+                <input type="text" id="modal-menu-name" class="form-input" value="${escapeHTML(item.name || '')}" placeholder="">
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                 <div class="form-group">
@@ -510,7 +510,7 @@ export const openModal = (type, mode = 'add', data = null) => {
                 </div>
                 <div class="form-group">
                     <label class="form-label">Item Code (Numerical Only) *</label>
-                    <input type="text" id="modal-menu-code" class="form-input code-mono" value="${escapeHTML(item.itemCode || item.item_number || item.id || '')}" placeholder="e.g. 1001" oninput="window.validateItemCode(this.value, '${escapeHTML(item.id || '')}')">
+                    <input type="text" id="modal-menu-code" class="form-input code-mono" value="${escapeHTML(item.itemCode || item.item_number || item.id || '')}" placeholder="" oninput="window.validateItemCode(this.value, '${escapeHTML(item.id || '')}')">
                 </div>
             </div>
         `;
