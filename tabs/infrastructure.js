@@ -355,7 +355,11 @@ export const renderInfrastructureTab = () => {
     }
 
     setTimeout(() => {
-        if (window.currentTab === 'infrastructure') measureSystemLatency();
+        if (window.currentTab === 'infrastructure') {
+            measureSystemLatency();
+            window.fetchBackendLiveLogs(false);
+            ensureBackendLogPolling();
+        }
     }, 30);
 
     window.systemLatencyInterval = setInterval(() => {
@@ -778,7 +782,49 @@ export const renderInfrastructureTab = () => {
                     </div>
                 </div>
 
-                <!-- 5. Platform Activity & Diagnostic Stream -->
+                <!-- 5. Live Backend Server Console (replaces black CMD window) -->
+                <div class="bento-card col-span-12">
+                    <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <h3>Live Backend Server Console</h3>
+                            <span id="backend-console-pid" class="status-badge badge-active code-mono">${window._backendLogPid ? `Running · PID ${escapeHTML(String(window._backendLogPid))}` : 'PID —'}</span>
+                            <span id="backend-console-live-pill" class="system-pulse-pill" style="opacity: ${window._backendLogAuto === false ? '0.45' : '1'};"><span class="pulse-indicator"></span> Auto 3s</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 4px;">
+                                ${['all', 'stdout', 'stderr'].map(s => `
+                                    <button type="button"
+                                            class="pill-btn ${(window._backendLogStream || 'all') === s ? 'active' : ''}"
+                                            style="font-size: 12px; padding: 4px 12px;"
+                                            onclick="window.setBackendLogStream('${s}')">
+                                        ${s === 'all' ? 'All' : (s === 'stdout' ? 'Output (HTTP)' : 'Errors')}
+                                    </button>
+                                `).join('')}
+                            </div>
+                            <input type="text"
+                                   id="backend-log-search"
+                                   class="form-input"
+                                   style="width: 190px; padding: 5px 10px; font-size: 12.5px;"
+                                   placeholder="Filter server logs..."
+                                   value="${escapeHTML(window._backendLogSearch || '')}"
+                                   oninput="window.setBackendLogSearch(this.value)">
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.toggleBackendLogAuto()" id="backend-log-auto-btn">
+                                ${window._backendLogAuto === false ? 'Resume' : 'Pause'}
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.fetchBackendLiveLogs(true)">
+                                ${icons.refresh} Refresh
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.downloadBackendLog()">
+                                ${icons.download} Download
+                            </button>
+                        </div>
+                    </div>
+                    <div id="backend-live-console" style="background: #09090b; color: #d4d4d8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; padding: 14px 18px; max-height: 360px; min-height: 180px; overflow-y: auto; line-height: 1.65; border-top: 1px solid rgba(255,255,255,0.08);">
+                        ${renderBackendLogLines()}
+                    </div>
+                </div>
+
+                <!-- 6. Platform Activity & Diagnostic Stream -->
                 <div class="bento-card col-span-12">
                     <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
                         <div style="display: flex; align-items: center; gap: 12px;">
@@ -815,6 +861,119 @@ export const renderInfrastructureTab = () => {
             </div>
         </div>
     `;
+};
+
+// ==========================================
+// LIVE BACKEND SERVER CONSOLE (uvicorn logs)
+// ==========================================
+window._backendLogStream = window._backendLogStream || 'all';
+window._backendLogSearch = window._backendLogSearch || '';
+window._backendLogAuto = window._backendLogAuto !== false;
+window._backendLogEntries = window._backendLogEntries || [];
+window._backendLogPid = window._backendLogPid || null;
+window._backendLogTimer = window._backendLogTimer || null;
+
+const classifyBackendLogLine = (entry) => {
+    const txt = String(entry?.text || '');
+    const st = entry?.stream || 'stdout';
+    if (st === 'stderr' || /ERROR|CRITICAL|Traceback|Exception|FATAL|failed/i.test(txt)) return '#f87171';
+    if (/WARNING|WARN|Circuit|unavailable|401|403|404|500|502|503/i.test(txt)) return '#fbbf24';
+    if (/\b200 OK\b|\b201 Created\b|online and operational|READY|Application startup complete/i.test(txt)) return '#4ade80';
+    return '#d4d4d8';
+};
+
+const renderBackendLogLines = () => {
+    const entries = Array.isArray(window._backendLogEntries) ? window._backendLogEntries : [];
+    const q = String(window._backendLogSearch || '').trim().toLowerCase();
+    const filtered = q ? entries.filter(e => String(e.text || '').toLowerCase().includes(q)) : entries;
+    if (!filtered.length) {
+        return `<div style="color: #71717a; padding: 12px 0;">${q ? 'No log lines match your filter.' : 'Loading live backend console output...'}</div>`;
+    }
+    return filtered.map(e => {
+        const color = classifyBackendLogLine(e);
+        const tag = e.stream === 'stderr' ? '<span style="color:#f87171;margin-right:8px;">[ERR]</span>' : '';
+        return `<div style="color:${color}; white-space:pre-wrap; word-break:break-word; border-bottom:1px solid rgba(255,255,255,0.03); padding:1px 0;">${tag}${escapeHTML(e.text || '')}</div>`;
+    }).join('');
+};
+
+window.fetchBackendLiveLogs = async (manual = false) => {
+    if (window._backendLogFetching) return;
+    window._backendLogFetching = true;
+    const stream = window._backendLogStream || 'all';
+    try {
+        const res = await apiCall(`/api/business/logs/live?lines=200&stream=${encodeURIComponent(stream)}`, { cache: 'no-store' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json || json.status !== 'success') {
+            if (manual) showToast(json?.detail || `Could not read server logs (HTTP ${res.status})`, 'error');
+            return;
+        }
+        const d = json.data || {};
+        window._backendLogEntries = Array.isArray(d.entries)
+            ? d.entries
+            : (Array.isArray(d.logs) ? d.logs.map(t => ({ stream: 'stdout', text: t })) : []);
+        window._backendLogPid = d.pid || null;
+
+        const pidEl = document.getElementById('backend-console-pid');
+        if (pidEl && d.pid) pidEl.textContent = `Running · PID ${d.pid}`;
+
+        const box = document.getElementById('backend-live-console');
+        if (box) {
+            const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 80;
+            box.innerHTML = renderBackendLogLines();
+            if (nearBottom || manual) box.scrollTop = box.scrollHeight;
+        }
+    } catch (_) {
+        if (manual) showToast('Failed to fetch live backend logs', 'error');
+    } finally {
+        window._backendLogFetching = false;
+    }
+};
+
+window.setBackendLogStream = (stream) => {
+    window._backendLogStream = stream;
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
+    window.fetchBackendLiveLogs(true);
+};
+
+window.setBackendLogSearch = (val) => {
+    window._backendLogSearch = val || '';
+    const box = document.getElementById('backend-live-console');
+    if (box) box.innerHTML = renderBackendLogLines();
+};
+
+window.toggleBackendLogAuto = () => {
+    window._backendLogAuto = window._backendLogAuto === false;
+    const btn = document.getElementById('backend-log-auto-btn');
+    const pill = document.getElementById('backend-console-live-pill');
+    if (btn) btn.textContent = window._backendLogAuto ? 'Pause' : 'Resume';
+    if (pill) pill.style.opacity = window._backendLogAuto ? '1' : '0.45';
+    if (window._backendLogAuto) window.fetchBackendLiveLogs(false);
+};
+
+window.downloadBackendLog = () => {
+    const lines = (window._backendLogEntries || []).map(e => `${e.stream === 'stderr' ? '[ERR] ' : ''}${e.text || ''}`);
+    if (!lines.length) {
+        showToast('No backend logs loaded yet', 'info');
+        return;
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sri-nathi-backend-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+};
+
+const ensureBackendLogPolling = () => {
+    if (window._backendLogTimer) return;
+    window._backendLogTimer = setInterval(() => {
+        if (window.currentTab !== 'infrastructure') return;
+        if (window._backendLogAuto === false) return;
+        window.fetchBackendLiveLogs(false);
+    }, 3000);
 };
 
 // ==========================================
