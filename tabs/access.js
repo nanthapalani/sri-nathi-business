@@ -95,26 +95,53 @@ const ensurePopoverCloser = () => {
     });
 };
 
+const getDrawerPortalEl = () => {
+    let el = document.getElementById('acl-drawer-portal');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'acl-drawer-portal';
+        document.body.appendChild(el);
+    }
+    return el;
+};
+
+const syncPermissionsDrawerPortal = () => {
+    const portal = getDrawerPortalEl();
+    if (window.currentTab !== 'access' || !aclState.drawerUserId || !aclState.drawerDraft) {
+        if (portal.innerHTML) portal.innerHTML = '';
+        return;
+    }
+    const bodyEl = portal.querySelector('.acl-drawer-body');
+    const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+    const activeEl = document.activeElement;
+    const wasSearch = activeEl && activeEl.id === 'acl-drawer-search-input';
+    const selStart = wasSearch ? activeEl.selectionStart : null;
+    const selEnd = wasSearch ? activeEl.selectionEnd : null;
+
+    portal.innerHTML = renderPermissionsDrawerHTML();
+
+    const nextBody = portal.querySelector('.acl-drawer-body');
+    if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll;
+    if (wasSearch) {
+        const nextSearch = document.getElementById('acl-drawer-search-input');
+        if (nextSearch) {
+            nextSearch.focus();
+            try { nextSearch.setSelectionRange(selStart, selEnd); } catch (_) {}
+        }
+    }
+};
+window.syncPermissionsDrawerPortal = syncPermissionsDrawerPortal;
+
+const rerenderDrawer = () => {
+    if (window.currentTab === 'access') {
+        syncPermissionsDrawerPortal();
+    }
+};
+
 const rerender = () => {
     if (window.currentTab === 'access' && window.renderTabContentDOM) {
-        const bodyEl = document.querySelector('.acl-drawer-body');
-        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
-        const activeEl = document.activeElement;
-        const wasSearch = activeEl && activeEl.id === 'acl-drawer-search-input';
-        const selStart = wasSearch ? activeEl.selectionStart : null;
-        const selEnd = wasSearch ? activeEl.selectionEnd : null;
-
         window.renderTabContentDOM();
-
-        const nextBody = document.querySelector('.acl-drawer-body');
-        if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll;
-        if (wasSearch) {
-            const nextSearch = document.getElementById('acl-drawer-search-input');
-            if (nextSearch) {
-                nextSearch.focus();
-                try { nextSearch.setSelectionRange(selStart, selEnd); } catch (_) {}
-            }
-        }
+        syncPermissionsDrawerPortal();
     }
 };
 
@@ -747,8 +774,6 @@ export const renderAccessTab = () => {
             ${aclState.viewMode === 'matrix'
                 ? renderMatrixView(filtered)
                 : renderUserTableView(filtered, allUsers, icons)}
-
-            ${renderPermissionsDrawerHTML()}
         </div>
     `;
 };
@@ -886,7 +911,7 @@ window.openUserPermissionsDrawer = async (empId) => {
         permissions: JSON.parse(JSON.stringify(u.permissions || {})),
         revoke_sessions: false,
     };
-    rerender();
+    rerenderDrawer();
 };
 window.drawerExpandAll = (open) => {
     if (open && aclState.drawerDraft) {
@@ -897,7 +922,7 @@ window.drawerExpandAll = (open) => {
     } else {
         aclState.drawerExpanded = new Set();
     }
-    rerender();
+    rerenderDrawer();
 };
 const ensureDraftCustomMode = () => {
     if (!aclState.drawerDraft || !aclState.drawerDraft.full_access) return;
@@ -923,7 +948,7 @@ window.toggleDrawerPortal = (portalKey, enabled) => {
         aclState.drawerExpanded.delete(portalKey);
     }
     aclState.drawerDirtyCount += 1;
-    rerender();
+    rerenderDrawer();
 };
 window.drawerSetPortal = (portalKey, mode) => {
     if (!aclState.drawerDraft) return;
@@ -945,19 +970,19 @@ window.drawerSetPortal = (portalKey, mode) => {
         });
     });
     aclState.drawerDirtyCount += Math.max(1, count);
-    rerender();
+    rerenderDrawer();
 };
 window.closeUserPermissionsDrawer = () => {
     aclState.drawerUserId = null;
     aclState.drawerDraft = null;
     aclState.drawerDirtyCount = 0;
-    rerender();
+    syncPermissionsDrawerPortal();
 };
-window.setDrawerSearch = (q) => { aclState.drawerSearch = q || ''; rerender(); };
+window.setDrawerSearch = (q) => { aclState.drawerSearch = q || ''; rerenderDrawer(); };
 window.toggleDrawerSection = (gk) => {
     if (aclState.drawerExpanded.has(gk)) aclState.drawerExpanded.delete(gk);
     else aclState.drawerExpanded.add(gk);
-    rerender();
+    rerenderDrawer();
 };
 window.setDrawerFullAccess = (val) => {
     if (!aclState.drawerDraft) return;
@@ -972,7 +997,7 @@ window.setDrawerFullAccess = (val) => {
         ensureDraftCustomMode();
     }
     aclState.drawerDirtyCount += 1;
-    rerender();
+    rerenderDrawer();
 };
 window.setDrawerRevokeSessions = (val) => {
     if (!aclState.drawerDraft) return;
@@ -986,7 +1011,7 @@ window.toggleDrawerPerm = (rkey, act, val) => {
         [`can_${act}`]: Boolean(val),
     };
     aclState.drawerDirtyCount += 1;
-    rerender();
+    rerenderDrawer();
 };
 window.setDrawerPermExpiry = (rkey, dateStr) => {
     if (!aclState.drawerDraft) return;
@@ -1008,7 +1033,7 @@ window.toggleDrawerUnitScope = (unitId, checked) => {
     }
     aclState.drawerDraft.allowed_unit_ids = list;
     aclState.drawerDirtyCount += 1;
-    rerender();
+    rerenderDrawer();
 };
 window.drawerSetSection = (gk, val) => {
     const grp = aclState.catalog.find(g => g.group_key === gk);
@@ -1020,7 +1045,7 @@ window.drawerSetSection = (gk, val) => {
         aclState.drawerDraft.permissions[it.key] = next;
     });
     aclState.drawerDirtyCount += grp.items.length;
-    rerender();
+    rerenderDrawer();
 };
 window.drawerSetAll = (val) => {
     if (!aclState.drawerDraft) return;
@@ -1031,7 +1056,7 @@ window.drawerSetAll = (val) => {
         aclState.drawerDraft.permissions[it.key] = next;
     }));
     aclState.drawerDirtyCount += 1;
-    rerender();
+    rerenderDrawer();
 };
 window.drawerCopyFrom = (srcEmpId) => {
     const src = aclState.users.find(x => x.id === srcEmpId);
@@ -1041,7 +1066,7 @@ window.drawerCopyFrom = (srcEmpId) => {
     aclState.drawerDraft.permissions = JSON.parse(JSON.stringify(src.permissions || {}));
     aclState.drawerDirtyCount += 1;
     showToast(`Copied permissions from ${src.name} — click Save & Apply Live`, 'info');
-    rerender();
+    rerenderDrawer();
 };
 window.drawerApplyPreset = (presetId) => {
     const p = aclState.presets.find(x => x.id === presetId);
@@ -1050,7 +1075,7 @@ window.drawerApplyPreset = (presetId) => {
     aclState.drawerDraft.permissions = JSON.parse(JSON.stringify(p.permissions || {}));
     aclState.drawerDirtyCount += 1;
     showToast(`Applied preset "${p.name}" — click Save & Apply Live`, 'info');
-    rerender();
+    rerenderDrawer();
 };
 window.drawerSaveAsPreset = async () => {
     const name = prompt('Preset name:');
@@ -1074,7 +1099,7 @@ window.toggleUserMustChangePassword = async (empId, enabled) => {
     });
     if (!res.ok) {
         showToast(res.json?.detail || 'Failed to update password requirement', 'error');
-        rerender();
+        rerenderDrawer();
         return;
     }
     const target = aclState.users.find(x => String(x.id).toLowerCase() === String(empId).toLowerCase());
