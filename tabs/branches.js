@@ -683,7 +683,6 @@ export const renderBranchesTab = () => {
                                             </td>
                                             <td style="text-align: right; white-space: nowrap;">
                                                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.openBranchModal('edit', '${safeUnitId}')">Edit</button>
-                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.openDateTrackModal('${safeUnitId}')">Date Track</button>
                                                 <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">History</button>
                                                 <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.inspectUnitFleetDrift('${safeUnitId}')">Drift</button>
                                                 <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px; color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
@@ -790,9 +789,6 @@ export const renderBranchesTab = () => {
                                     <div style="display: flex; justify-content: flex-end; gap: 6px; margin-top: 16px; border-top: 1px solid var(--border-light); padding-top: 14px; flex-wrap: wrap;">
                                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.openBranchModal('edit', '${safeUnitId}')">
                                             Edit
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.openDateTrackModal('${safeUnitId}')">
-                                            Date Track
                                         </button>
                                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">
                                             History
