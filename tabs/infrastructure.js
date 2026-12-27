@@ -121,57 +121,166 @@ const buildTrackerHTML = (samples) => {
     }).join('');
 };
 
-const updateLivePingDOM = () => {
-    const state = getInfraState();
-    const latest = state.latestPing;
-    const samples = state.samples;
+const buildSparklineSVG = (values, color, minScale = 10) => {
+    const w = 260;
+    const h = 44;
+    const pad = 3;
+    const clean = values.map(v => (v != null && Number.isFinite(Number(v)) ? Number(v) : null));
+    const nums = clean.filter(v => v !== null);
+    if (!nums.length) {
+        return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px;display:block;">
+            <line x1="0" y1="${h - 6}" x2="${w}" y2="${h - 6}" stroke="rgba(255,255,255,0.08)" stroke-width="1" stroke-dasharray="3 3"/>
+        </svg>`;
+    }
+    const maxVal = Math.max(minScale, ...nums) * 1.15;
+    const step = clean.length > 1 ? w / (clean.length - 1) : w;
+    const pts = [];
+    clean.forEach((v, i) => {
+        if (v === null) return;
+        const x = +(i * step).toFixed(1);
+        const y = +(h - pad - ((v / maxVal) * (h - pad * 2))).toFixed(1);
+        pts.push([x, y]);
+    });
+    const linePath = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ');
+    const areaPath = pts.length > 1
+        ? `${linePath} L${pts[pts.length - 1][0]},${h} L${pts[0][0]},${h} Z`
+        : '';
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px;display:block;">
+        ${areaPath ? `<path d="${areaPath}" fill="${color}" fill-opacity="0.14"/>` : ''}
+        <path d="${linePath}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        ${pts.length ? `<circle cx="${pts[pts.length - 1][0]}" cy="${pts[pts.length - 1][1]}" r="3" fill="${color}"/>` : ''}
+    </svg>`;
+};
 
-    const latencyEl = document.getElementById('live-latency-val');
-    const latencySubEl = document.getElementById('live-latency-sub');
-    if (latencyEl) {
-        if (!latest) {
-            latencyEl.textContent = state.pingError ? 'Unavailable' : 'Checking...';
-            latencyEl.style.color = state.pingError ? 'var(--danger)' : 'var(--text-muted)';
-        } else if (!latest.ok || latest.db_latency_ms == null) {
-            latencyEl.textContent = 'Offline';
-            latencyEl.style.color = 'var(--danger)';
+const computeMetricCardData = (samples, getter, okMax, warnMax, labelFn) => {
+    const vals = samples.map(getter).map(v => (v != null && Number.isFinite(Number(v)) ? Number(v) : null));
+    const okVals = vals.filter(v => v !== null);
+    const latest = vals.length ? vals[vals.length - 1] : null;
+    const avg = okVals.length ? (okVals.reduce((a, b) => a + b, 0) / okVals.length) : null;
+    const max = okVals.length ? Math.max(...okVals) : null;
+    const uptime = samples.length ? ((okVals.length / samples.length) * 100) : null;
+    let status = 'Waiting';
+    let color = '#71717a';
+    let badgeClass = 'badge-inactive';
+    if (samples.length) {
+        if (latest === null) {
+            status = 'Down';
+            color = '#ef4444';
+            badgeClass = 'badge-danger';
+        } else if (latest <= okMax) {
+            status = 'Healthy';
+            color = '#22c55e';
+            badgeClass = 'badge-active';
+        } else if (latest <= warnMax) {
+            status = 'Slow';
+            color = '#f59e0b';
+            badgeClass = 'badge-warning';
         } else {
-            latencyEl.textContent = `${latest.db_latency_ms} ms`;
-            latencyEl.style.color = latest.db_latency_ms < 40
-                ? 'var(--success)'
-                : (latest.db_latency_ms < 120 ? 'var(--accent)' : 'var(--warning)');
+            status = 'High';
+            color = '#ef4444';
+            badgeClass = 'badge-danger';
         }
     }
-    if (latencySubEl && latest) {
-        const ext = latest.external_latency_ms != null
-            ? `${latest.external_target || '8.8.8.8'}: ${latest.external_latency_ms} ms`
-            : `Anchor: ${latest.external_status || '—'}`;
-        latencySubEl.textContent = `DB Probe · ${ext} · RTT ${latest.client_rtt_ms} ms`;
+    return { vals, latest, avg, max, uptime, status, color, badgeClass, sub: labelFn(samples) };
+};
+
+const renderLatencySparkCard = (idPrefix, title, routeText, data) => {
+    const valText = data.latest !== null ? `${data.latest} ms` : (data.status === 'Down' ? 'Offline' : '—');
+    const statsText = data.avg !== null
+        ? `avg ${data.avg.toFixed(1)} · max ${data.max.toFixed(0)} · ${data.uptime.toFixed(0)}% up`
+        : 'Collecting samples...';
+    return `
+        <div class="bento-card col-span-4" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <span style="font-size: 13px; font-weight: 600; color: var(--text-primary);">${escapeHTML(title)}</span>
+                <span id="${idPrefix}-badge" class="status-badge ${data.badgeClass}" style="font-size: 10.5px; padding: 2px 8px;">
+                    <span style="display:inline-block;width:6px;height:6px;border-radius:999px;background:${data.color};margin-right:5px;vertical-align:middle;"></span>${escapeHTML(data.status)}
+                </span>
+            </div>
+            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                <span id="${idPrefix}-val" class="tabular-nums" style="font-family: var(--font-heading); font-size: 26px; font-weight: 800; color: ${data.latest !== null ? 'var(--text-primary)' : data.color}; line-height: 1.1;">
+                    ${escapeHTML(valText)}
+                </span>
+                <span id="${idPrefix}-stats" class="tabular-nums" style="font-size: 11.5px; color: var(--text-muted);">
+                    ${escapeHTML(statsText)}
+                </span>
+            </div>
+            <div id="${idPrefix}-spark" style="margin: 2px -2px 0;">
+                ${buildSparklineSVG(data.vals, data.color)}
+            </div>
+            <div id="${idPrefix}-sub" style="font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; gap: 6px;">
+                <span>${escapeHTML(data.sub || routeText)}</span>
+                <span class="tabular-nums">${data.vals.length}/${TRACKER_SLOTS}</span>
+            </div>
+        </div>
+    `;
+};
+
+const applyMetricCardUpdate = (idPrefix, data, routeText) => {
+    const badge = document.getElementById(`${idPrefix}-badge`);
+    if (badge) {
+        badge.className = `status-badge ${data.badgeClass}`;
+        badge.innerHTML = `<span style="display:inline-block;width:6px;height:6px;border-radius:999px;background:${data.color};margin-right:5px;vertical-align:middle;"></span>${escapeHTML(data.status)}`;
     }
-
-    const trackerEl = document.getElementById('uptime-tracker-bars');
-    if (trackerEl) {
-        trackerEl.innerHTML = buildTrackerHTML(samples);
+    const valEl = document.getElementById(`${idPrefix}-val`);
+    if (valEl) {
+        valEl.textContent = data.latest !== null ? `${data.latest} ms` : (data.status === 'Down' ? 'Offline' : '—');
+        valEl.style.color = data.latest !== null ? 'var(--text-primary)' : data.color;
     }
-
-    const okSamples = samples.filter(s => s.ok);
-    const avgDb = okSamples.length
-        ? (okSamples.reduce((sum, s) => sum + (Number(s.db_latency_ms) || 0), 0) / okSamples.length).toFixed(1)
-        : null;
-    const uptimePct = samples.length
-        ? ((okSamples.length / samples.length) * 100).toFixed(1)
-        : null;
-
-    const pctEl = document.getElementById('live-uptime-pct');
-    if (pctEl) {
-        pctEl.textContent = uptimePct !== null ? `${uptimePct}% (${samples.length} samples)` : 'Collecting samples...';
+    const statsEl = document.getElementById(`${idPrefix}-stats`);
+    if (statsEl) {
+        statsEl.textContent = data.avg !== null
+            ? `avg ${data.avg.toFixed(1)} · max ${data.max.toFixed(0)} · ${data.uptime.toFixed(0)}% up`
+            : 'Collecting samples...';
     }
+    const sparkEl = document.getElementById(`${idPrefix}-spark`);
+    if (sparkEl) {
+        sparkEl.innerHTML = buildSparklineSVG(data.vals, data.color);
+    }
+    const subEl = document.getElementById(`${idPrefix}-sub`);
+    if (subEl) {
+        subEl.innerHTML = `<span>${escapeHTML(data.sub || routeText)}</span><span class="tabular-nums">${data.vals.length}/${TRACKER_SLOTS}</span>`;
+    }
+};
 
-    const summaryEl = document.getElementById('live-ping-summary');
-    if (summaryEl) {
-        summaryEl.textContent = avgDb !== null
-            ? `Avg DB: ${avgDb} ms · External: ${latest?.external_target || '—'} (${latest?.external_status || '—'}) · WS Active: ${latest?.ws_connections ?? '—'}`
-            : (state.pingError || 'Waiting for first live-ping sample...');
+const getThreeLatencyMetrics = (samples) => {
+    const apiData = computeMetricCardData(
+        samples,
+        s => (s.ok || s.error !== 'Network unreachable') ? s.client_rtt_ms : null,
+        80, 250,
+        () => `Browser → ${window.location.host || '10.30.0.11'}`
+    );
+    const dbData = computeMetricCardData(
+        samples,
+        s => s.ok ? s.db_latency_ms : null,
+        25, 100,
+        () => 'Backend → PostgreSQL (srinathi)'
+    );
+    const netData = computeMetricCardData(
+        samples,
+        s => s.external_latency_ms,
+        80, 200,
+        (arr) => {
+            const last = arr[arr.length - 1];
+            return `Server → ${last?.external_target || '8.8.8.8 / 1.1.1.1'}`;
+        }
+    );
+    return { apiData, dbData, netData };
+};
+
+const updateLivePingDOM = () => {
+    const state = getInfraState();
+    const samples = state.samples;
+    const latest = state.latestPing;
+    const { apiData, dbData, netData } = getThreeLatencyMetrics(samples);
+
+    applyMetricCardUpdate('lat-api', apiData, `Browser → ${window.location.host || '10.30.0.11'}`);
+    applyMetricCardUpdate('lat-db', dbData, 'Backend → PostgreSQL (srinathi)');
+    applyMetricCardUpdate('lat-net', netData, 'Server → 8.8.8.8 / 1.1.1.1');
+
+    const wsEl = document.getElementById('live-ws-val');
+    if (wsEl && latest) {
+        wsEl.textContent = latest.ws_connections != null ? `${latest.ws_connections} Live` : '—';
     }
 };
 
@@ -454,17 +563,27 @@ export const renderInfrastructureTab = () => {
                 </div>
             </div>
 
-            <!-- 1. Live Telemetry KPI Strip -->
+            <!-- 1. Three Separate Live Latency Sparkline Cards (API/LAN · PostgreSQL · Internet) -->
+            <div class="bento-grid" style="margin-bottom: 16px;">
+                ${(() => {
+                    const { apiData, dbData, netData } = getThreeLatencyMetrics(state.samples);
+                    return `
+                        ${renderLatencySparkCard('lat-api', 'API / LAN Latency', `Browser → ${window.location.host || '10.30.0.11'}`, apiData)}
+                        ${renderLatencySparkCard('lat-db', 'PostgreSQL DB Latency', 'Backend → PostgreSQL (srinathi)', dbData)}
+                        ${renderLatencySparkCard('lat-net', 'Internet Uplink', 'Server → 8.8.8.8 / 1.1.1.1', netData)}
+                    `;
+                })()}
+            </div>
+
+            <!-- 2. Compact Status Strip -->
             <div class="metrics-strip">
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-green">${icons.activity}</div>
                     <div>
-                        <div class="metric-strip-val" id="live-latency-val" style="color: ${latencyColor};">
-                            ${escapeHTML(latencyDisplay)}
+                        <div class="metric-strip-val" id="live-ws-val" style="color: var(--text-primary);">
+                            ${latest?.ws_connections != null ? `${latest.ws_connections} Live` : '—'}
                         </div>
-                        <div class="metric-strip-label" id="live-latency-sub">
-                            ${latest ? `DB Probe · ${escapeHTML(latest.external_target || '8.8.8.8')}: ${latest.external_latency_ms != null ? `${latest.external_latency_ms} ms` : (latest.external_status || '—')} · RTT ${latest.client_rtt_ms} ms` : 'Live DB & Anchor Ping (3s)'}
-                        </div>
+                        <div class="metric-strip-label">Connected WS Terminals</div>
                     </div>
                 </div>
 
@@ -499,60 +618,81 @@ export const renderInfrastructureTab = () => {
                 </div>
             </div>
 
-            <!-- 2. Tremor Uptime Tracker (8 cols) + Compliance Exposure Score (4 cols) -->
+            <!-- 3. Live Backend Server Console (promoted above the fold) -->
             <div class="bento-grid">
+                <div class="bento-card col-span-12">
+                    <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <h3>Live Backend Server Console</h3>
+                            <span id="backend-console-pid" class="status-badge badge-active code-mono">${window._backendLogPid ? `Running · PID ${escapeHTML(String(window._backendLogPid))}` : 'PID —'}</span>
+                            <span id="backend-console-live-pill" class="system-pulse-pill" style="opacity: ${window._backendLogAuto === false ? '0.45' : '1'};"><span class="pulse-indicator"></span> Auto 3s</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 4px;">
+                                ${['all', 'stdout', 'stderr'].map(s => `
+                                    <button type="button"
+                                            class="pill-btn ${(window._backendLogStream || 'all') === s ? 'active' : ''}"
+                                            style="font-size: 12px; padding: 4px 12px;"
+                                            onclick="window.setBackendLogStream('${s}')">
+                                        ${s === 'all' ? 'All' : (s === 'stdout' ? 'Output (HTTP)' : 'Errors')}
+                                    </button>
+                                `).join('')}
+                            </div>
+                            <input type="text"
+                                   id="backend-log-search"
+                                   class="form-input"
+                                   style="width: 190px; padding: 5px 10px; font-size: 12.5px;"
+                                   placeholder="Filter server logs..."
+                                   value="${escapeHTML(window._backendLogSearch || '')}"
+                                   oninput="window.setBackendLogSearch(this.value)">
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.toggleBackendLogAuto()" id="backend-log-auto-btn">
+                                ${window._backendLogAuto === false ? 'Resume' : 'Pause'}
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.fetchBackendLiveLogs(true)">
+                                ${icons.refresh} Refresh
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.downloadBackendLog()">
+                                ${icons.download} Download
+                            </button>
+                        </div>
+                    </div>
+                    <div id="backend-live-console" style="background: #09090b; color: #d4d4d8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; padding: 14px 18px; max-height: 360px; min-height: 200px; overflow-y: auto; line-height: 1.65; border-top: 1px solid rgba(255,255,255,0.08);">
+                        ${renderBackendLogLines()}
+                    </div>
+                </div>
+
+                <!-- 4. Backend Subsystem Probes (8 cols) + Compliance Exposure Score (4 cols) -->
                 <div class="bento-card col-span-8">
                     <div class="bento-card-header">
                         <div>
-                            <h3>Tremor Live Uptime &amp; Latency Tracker</h3>
-                            <div class="bento-card-subtitle" id="live-ping-summary">
-                                ${okSamples.length ? `Avg DB: ${(okSamples.reduce((a, s) => a + (Number(s.db_latency_ms) || 0), 0) / okSamples.length).toFixed(1)} ms · External: ${escapeHTML(latest?.external_target || '—')} (${escapeHTML(latest?.external_status || '—')}) · WS Active: ${latest?.ws_connections ?? '—'}` : (state.pingError || 'Waiting for live-ping samples...')}
-                            </div>
+                            <h3>Backend Subsystem Probes</h3>
+                            <div class="bento-card-subtitle">Live status of database, WebSocket bus, migrations, and corporate identity</div>
                         </div>
-                        <span class="status-badge badge-active uptime-pct" id="live-uptime-pct">${escapeHTML(uptimePctText)}</span>
                     </div>
                     <div class="bento-card-body">
-                        <div class="uptime-tracker" id="uptime-tracker-bars">
-                            ${buildTrackerHTML(state.samples)}
-                        </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 11.5px; color: var(--text-muted); flex-wrap: wrap; gap: 8px;">
-                            <span>Oldest slot (${TRACKER_SLOTS} probe window) · Hover any bar for DB &amp; anchor latency</span>
-                            <div style="display: flex; align-items: center; gap: 12px;">
-                                <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: var(--success);"></span> Healthy (&le;150ms)</span>
-                                <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: var(--warning);"></span> Degraded</span>
-                                <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: var(--danger);"></span> Failed</span>
-                            </div>
-                        </div>
-
-                        <!-- Live Backend Service Probes -->
-                        <div style="margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-light);">
-                            <div style="font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); margin-bottom: 10px;">
-                                Backend Subsystem Probes
-                            </div>
-                            ${!state.configLoaded ? `
-                                <div style="font-size: 12.5px; color: var(--text-muted);">Checking subsystem telemetry...</div>
-                            ` : services.length === 0 ? `
-                                <div style="font-size: 12.5px; color: var(--text-muted);">${escapeHTML(state.configError || 'No subsystem probes reported.')}</div>
-                            ` : `
-                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
-                                    ${services.map(svc => {
-                                        const st = String(svc.status || '').toUpperCase();
-                                        const ok = ['HEALTHY', 'ONLINE', 'ENFORCING', 'SYNCHRONIZED', 'CONFIGURED'].includes(st);
-                                        return `
-                                            <div style="padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-                                                <div style="min-width: 0;">
-                                                    <div style="font-size: 12.5px; font-weight: 600; color: var(--text-primary);">${escapeHTML(svc.name)}</div>
-                                                    <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">${escapeHTML(svc.detail || '—')}</div>
-                                                </div>
-                                                <span class="status-badge ${ok ? 'badge-active' : 'badge-warning'}" style="font-size: 10.5px; flex-shrink: 0;">
-                                                    ${escapeHTML(svc.status || 'UNKNOWN')}${svc.latency_ms ? ` · ${svc.latency_ms}ms` : ''}
-                                                </span>
+                        ${!state.configLoaded ? `
+                            <div style="font-size: 12.5px; color: var(--text-muted);">Checking subsystem telemetry...</div>
+                        ` : services.length === 0 ? `
+                            <div style="font-size: 12.5px; color: var(--text-muted);">${escapeHTML(state.configError || 'No subsystem probes reported.')}</div>
+                        ` : `
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+                                ${services.map(svc => {
+                                    const st = String(svc.status || '').toUpperCase();
+                                    const ok = ['HEALTHY', 'ONLINE', 'ENFORCING', 'SYNCHRONIZED', 'CONFIGURED'].includes(st);
+                                    return `
+                                        <div style="padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-surface-secondary); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                                            <div style="min-width: 0;">
+                                                <div style="font-size: 12.5px; font-weight: 600; color: var(--text-primary);">${escapeHTML(svc.name)}</div>
+                                                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">${escapeHTML(svc.detail || '—')}</div>
                                             </div>
-                                        `;
-                                    }).join('')}
-                                </div>
-                            `}
-                        </div>
+                                            <span class="status-badge ${ok ? 'badge-active' : 'badge-warning'}" style="font-size: 10.5px; flex-shrink: 0;">
+                                                ${escapeHTML(svc.status || 'UNKNOWN')}${svc.latency_ms ? ` · ${svc.latency_ms}ms` : ''}
+                                            </span>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        `}
                     </div>
                 </div>
 
@@ -779,48 +919,6 @@ export const renderInfrastructureTab = () => {
                                 </tbody>
                             </table>
                         `}
-                    </div>
-                </div>
-
-                <!-- 5. Live Backend Server Console (replaces black CMD window) -->
-                <div class="bento-card col-span-12">
-                    <div class="bento-card-header" style="flex-wrap: wrap; gap: 12px;">
-                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                            <h3>Live Backend Server Console</h3>
-                            <span id="backend-console-pid" class="status-badge badge-active code-mono">${window._backendLogPid ? `Running · PID ${escapeHTML(String(window._backendLogPid))}` : 'PID —'}</span>
-                            <span id="backend-console-live-pill" class="system-pulse-pill" style="opacity: ${window._backendLogAuto === false ? '0.45' : '1'};"><span class="pulse-indicator"></span> Auto 3s</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <div style="display: flex; gap: 4px;">
-                                ${['all', 'stdout', 'stderr'].map(s => `
-                                    <button type="button"
-                                            class="pill-btn ${(window._backendLogStream || 'all') === s ? 'active' : ''}"
-                                            style="font-size: 12px; padding: 4px 12px;"
-                                            onclick="window.setBackendLogStream('${s}')">
-                                        ${s === 'all' ? 'All' : (s === 'stdout' ? 'Output (HTTP)' : 'Errors')}
-                                    </button>
-                                `).join('')}
-                            </div>
-                            <input type="text"
-                                   id="backend-log-search"
-                                   class="form-input"
-                                   style="width: 190px; padding: 5px 10px; font-size: 12.5px;"
-                                   placeholder="Filter server logs..."
-                                   value="${escapeHTML(window._backendLogSearch || '')}"
-                                   oninput="window.setBackendLogSearch(this.value)">
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.toggleBackendLogAuto()" id="backend-log-auto-btn">
-                                ${window._backendLogAuto === false ? 'Resume' : 'Pause'}
-                            </button>
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.fetchBackendLiveLogs(true)">
-                                ${icons.refresh} Refresh
-                            </button>
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.downloadBackendLog()">
-                                ${icons.download} Download
-                            </button>
-                        </div>
-                    </div>
-                    <div id="backend-live-console" style="background: #09090b; color: #d4d4d8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; padding: 14px 18px; max-height: 360px; min-height: 180px; overflow-y: auto; line-height: 1.65; border-top: 1px solid rgba(255,255,255,0.08);">
-                        ${renderBackendLogLines()}
                     </div>
                 </div>
 

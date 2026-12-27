@@ -25,7 +25,7 @@ import { renderSessionsTab } from './tabs/sessions.js?v=35';
 import { renderIntegrationsTab } from './tabs/integrations.js?v=38';
 import { renderBrandingTab } from './tabs/branding.js?v=34';
 import { renderActivityTab } from './tabs/activity.js?v=34';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=35';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=36';
 import { renderArchiveTab } from './tabs/archive.js?v=34';
 
 // ==========================================
