@@ -326,12 +326,6 @@ export const renderBranchesTab = () => {
                     <button type="button" class="btn btn-secondary" onclick="window.triggerFleetDriftScan()">
                         ${icons.shield} Run Drift Scan
                     </button>
-                    <button type="button" class="btn btn-secondary" onclick="window.openGroupModal('add')">
-                        ${icons.plus} Add Business Group
-                    </button>
-                    <button type="button" class="btn btn-primary" onclick="window.openBranchModal('add')">
-                        ${icons.plus} Add Location
-                    </button>
                 </div>
             </div>
 
