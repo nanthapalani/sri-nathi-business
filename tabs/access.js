@@ -442,12 +442,12 @@ const renderPermissionsDrawerHTML = () => {
     const u = aclState.users.find(x => String(x.id).toLowerCase() === String(aclState.drawerUserId).toLowerCase());
     if (!u) return '';
     const draft = aclState.drawerDraft;
-    const isMgmtLocked = Boolean(u.is_mgmt_locked);
+    const isMgmtLocked = false;
     const db = getDB();
     const branchUnits = (db.units || []).filter(un => String(un.id || '').toLowerCase() !== 'mgmt' && String(un.code || '').toUpperCase() !== 'MGMT');
     const q = aclState.drawerSearch.trim().toLowerCase();
     const portalItems = getPortalItemsFromCatalog();
-    const isAllLocked = isMgmtLocked || Boolean(draft.full_access);
+    const isAllLocked = false;
 
     return `
         <div class="acl-drawer-backdrop" onclick="window.closeUserPermissionsDrawer()">
@@ -809,10 +809,18 @@ window.runAclBulkUpdate = async (value) => {
 window.toggleMatrixUserPerm = async (empId, rkey, action, val) => {
     const u = aclState.users.find(x => x.id === empId);
     if (!u) return;
-    const nextRow = { ...(u.permissions?.[rkey] || {}), [`can_${action}`]: val };
+    let bodyObj;
+    if (u.full_access && !val) {
+        const nextPerms = JSON.parse(JSON.stringify(u.permissions || {}));
+        nextPerms[rkey] = { ...(nextPerms[rkey] || {}), [`can_${action}`]: false };
+        bodyObj = { full_access: false, permissions: nextPerms };
+    } else {
+        const nextRow = { ...(u.permissions?.[rkey] || {}), [`can_${action}`]: val };
+        bodyObj = { permissions: { [rkey]: nextRow } };
+    }
     const res = await apiReq(`/api/business/permissions/users/${encodeURIComponent(empId)}`, {
         method: 'PUT',
-        body: JSON.stringify({ permissions: { [rkey]: nextRow } }),
+        body: JSON.stringify(bodyObj),
     });
     if (!res.ok) {
         showToast(res.json?.detail || 'Failed to update permission', 'error');
@@ -879,8 +887,20 @@ window.drawerExpandAll = (open) => {
     }
     rerender();
 };
+const ensureDraftCustomMode = () => {
+    if (!aclState.drawerDraft || !aclState.drawerDraft.full_access) return;
+    aclState.catalog.forEach(grp => grp.items.forEach(it => {
+        const cur = aclState.drawerDraft.permissions[it.key] || {};
+        const seeded = { ...cur };
+        it.actions.forEach(a => { seeded[`can_${a}`] = true; });
+        aclState.drawerDraft.permissions[it.key] = seeded;
+    }));
+    aclState.drawerDraft.full_access = false;
+};
+
 window.toggleDrawerPortal = (portalKey, enabled) => {
     if (!aclState.drawerDraft) return;
+    if (!enabled) ensureDraftCustomMode();
     aclState.drawerDraft.permissions[portalKey] = {
         ...(aclState.drawerDraft.permissions[portalKey] || {}),
         can_read: Boolean(enabled),
@@ -895,6 +915,7 @@ window.toggleDrawerPortal = (portalKey, enabled) => {
 };
 window.drawerSetPortal = (portalKey, mode) => {
     if (!aclState.drawerDraft) return;
+    if (mode !== 'all') ensureDraftCustomMode();
     const portalItem = getPortalItemsFromCatalog().find(p => p.key === portalKey);
     if (!portalItem) return;
     const childGroups = getChildGroupsForPortal(portalItem);
@@ -928,7 +949,16 @@ window.toggleDrawerSection = (gk) => {
 };
 window.setDrawerFullAccess = (val) => {
     if (!aclState.drawerDraft) return;
-    aclState.drawerDraft.full_access = Boolean(val);
+    if (val) {
+        aclState.drawerDraft.full_access = true;
+        aclState.catalog.forEach(grp => grp.items.forEach(it => {
+            const next = { ...(aclState.drawerDraft.permissions[it.key] || {}) };
+            it.actions.forEach(a => { next[`can_${a}`] = true; });
+            aclState.drawerDraft.permissions[it.key] = next;
+        }));
+    } else {
+        ensureDraftCustomMode();
+    }
     aclState.drawerDirtyCount += 1;
     rerender();
 };
@@ -938,6 +968,7 @@ window.setDrawerRevokeSessions = (val) => {
 };
 window.toggleDrawerPerm = (rkey, act, val) => {
     if (!aclState.drawerDraft) return;
+    if (!val) ensureDraftCustomMode();
     aclState.drawerDraft.permissions[rkey] = {
         ...(aclState.drawerDraft.permissions[rkey] || {}),
         [`can_${act}`]: Boolean(val),
@@ -970,6 +1001,7 @@ window.toggleDrawerUnitScope = (unitId, checked) => {
 window.drawerSetSection = (gk, val) => {
     const grp = aclState.catalog.find(g => g.group_key === gk);
     if (!grp || !aclState.drawerDraft) return;
+    if (!val) ensureDraftCustomMode();
     grp.items.forEach(it => {
         const next = { ...(aclState.drawerDraft.permissions[it.key] || {}) };
         it.actions.forEach(a => { next[`can_${a}`] = val; });
