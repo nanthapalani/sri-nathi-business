@@ -348,7 +348,9 @@ const renderUserTableView = (filtered, allUsers, icons) => {
                                             <button type="button" class="btn btn-sm btn-secondary" onclick="window.resetStaffDevice('${safeId}')" title="Unbind device">Reset</button>
                                             <button type="button" class="btn btn-sm btn-secondary" onclick="window.toggleStaffLock('${safeId}', ${!u.is_locked})">${u.is_locked ? 'Unlock' : 'Lock'}</button>
                                             <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionsFromAccess && window.openUserSessionsFromAccess('${safeId}')" title="Sessions">${icons.sessions || 'Log'}</button>
-                                            <button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger);" onclick="window.deleteStaffUser('${safeId}', '${safeName}')" title="Delete">${icons.trash}</button>
+                                            ${String(u.id || '').trim().toLowerCase() === '102'
+                                                ? `<button type="button" class="btn btn-sm btn-secondary" disabled style="opacity:0.35;cursor:not-allowed;" title="Primary Admin (102) cannot be deleted">${icons.trash}</button>`
+                                                : `<button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger);" onclick="window.deleteStaffUser('${safeId}', '${safeName}')" title="Delete">${icons.trash}</button>`}
                                         </div>
                                     </td>
                                 </tr>
@@ -1078,6 +1080,10 @@ window.saveDrawerPermissions = async () => {
 // ACCOUNT LIFECYCLE CONTROLLERS (PRESERVED)
 // ==========================================
 window.deleteStaffUser = async (empId, empName) => {
+    if (String(empId || '').trim().toLowerCase() === '102') {
+        showToast('Primary Admin (102) is protected and cannot be deleted.', 'error');
+        return;
+    }
     if (!confirm(`Delete staff account "${empName || empId}"?`)) return;
     showLoading(`Deleting ${empId}...`);
     try {
