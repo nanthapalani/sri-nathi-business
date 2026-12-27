@@ -19,10 +19,11 @@ import { initSyncUI } from './sync_ui.js?v=1';
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=38';
 import { renderBranchesTab } from './tabs/branches.js?v=40';
+import { renderDevicesTab } from './tabs/devices.js?v=1';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=35';
 import { renderAccessTab } from './tabs/access.js?v=43';
 import { renderSessionsTab } from './tabs/sessions.js?v=37';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=40';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=41';
 import { renderBrandingTab } from './tabs/branding.js?v=36';
 import { renderActivityTab } from './tabs/activity.js?v=35';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=38';
@@ -127,6 +128,7 @@ document.documentElement.setAttribute('data-theme', window.consoleTheme);
 const tabTitles = {
     overview: 'IT Operations Overview',
     branches: 'Business Group & Location',
+    devices: 'Devices & MDM',
     data_studio: 'Master Data Explorer',
     access: 'User Roles & Access Permissions',
     sessions: 'Sessions & Logins Telemetry',
@@ -427,6 +429,7 @@ const renderTabContent = () => {
     switch (window.currentTab) {
         case 'overview': return renderOverviewTab();
         case 'branches': return renderBranchesTab();
+        case 'devices': return renderDevicesTab();
         case 'data_studio': return renderDataStudioTab();
         case 'access': return renderAccessTab();
         case 'sessions': return renderSessionsTab();
@@ -724,7 +727,8 @@ export const render = () => {
         {
             title: 'Organization & Fleet',
             items: [
-                { id: 'branches', label: 'Business Group & Location', icon: icons.branch }
+                { id: 'branches', label: 'Business Group & Location', icon: icons.branch },
+                { id: 'devices', label: 'Devices & MDM', icon: icons.server || icons.shield || icons.branch }
             ]
         },
         {
@@ -971,6 +975,7 @@ window.openCommandPalette = () => {
         // All Navigation Tabs
         { label: 'Overview — IT Operations & System Health', category: 'Navigate', action: "window.closeModal(); window.navigateTab('overview');" },
         { label: 'Business Group & Location — Groups, Unit Codes & Fleet', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branches');" },
+        { label: 'Devices & MDM — Endpoint Central POS & Mobile Fleet', category: 'Navigate', action: "window.closeModal(); window.navigateTab('devices');" },
         { label: 'Master Data Explorer — IT Governance Tables', category: 'Navigate', action: "window.closeModal(); window.navigateTab('data_studio');" },
         { label: 'User Roles & Access Permissions', category: 'Navigate', action: "window.closeModal(); window.navigateTab('access');" },
         { label: 'Sessions & Logins — Active Users, IP & Location', category: 'Navigate', action: "window.closeModal(); window.navigateTab('sessions');" },

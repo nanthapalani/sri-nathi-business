@@ -178,6 +178,22 @@ const SERVICE_META = {
             { key: 'swiggy_webhook_secret', label: 'Swiggy Webhook Secret', placeholder: 'HMAC verification secret' },
             { key: 'zomato_webhook_secret', label: 'Zomato Webhook Secret', placeholder: 'HMAC verification secret' }
         ]
+    },
+    endpoint_central: {
+        short: 'Endpoint Central',
+        categoryLabel: 'POS & Delivery',
+        accent: '#0ea5e9',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'Server URL', type: 'text', placeholder: 'https://127.0.0.1:8383', mono: true },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' },
+            { key: 'sync_interval_minutes', label: 'Sync Interval (minutes)', type: 'number', placeholder: '15' },
+            { key: 'auto_prompt_lock_on_revoke', label: 'Prompt device lock on user revoke', type: 'checkbox' },
+            { key: 'remote_control_url_template', label: 'Remote Viewer URL Template', type: 'text', placeholder: '', mono: true }
+        ],
+        secretFields: [
+            { key: 'api_key', label: 'API Technician Key', placeholder: '' }
+        ]
     }
 };
 
@@ -226,6 +242,8 @@ const serviceSummaryLine = (svc) => {
             if (c.zomato_enabled) parts.push(`Zomato ${c.zomato_restaurant_id || '(no ID)'}`);
             return parts.length ? parts.join(' · ') : 'No partners enabled';
         }
+        case 'endpoint_central':
+            return c.base_url ? String(c.base_url).replace(/^https?:\/\//, '') : 'https://127.0.0.1:8383';
         default: return '-';
     }
 };
@@ -236,6 +254,7 @@ const serviceIcon = (key, icons) => {
     if (key === 'onedrive') return icons.cloud;
     if (key === 'smtp_email') return icons.mail;
     if (key === 'swiggy_zomato') return icons.truck || icons.webhook;
+    if (key === 'endpoint_central') return icons.server || icons.shield || icons.integrations;
     return icons.integrations;
 };
 
