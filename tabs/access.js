@@ -536,10 +536,10 @@ const renderPermissionsDrawerHTML = () => {
                             <div class="acl-portal-card ${portalOn ? 'is-on' : 'is-off'}">
                                 <div class="acl-portal-head ${expanded ? 'is-open' : ''}" onclick="${portalOn ? `window.toggleDrawerSection('${escapeHTML(pKey)}')` : ''}">
                                     <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                                        <span class="int-switch" onclick="event.stopPropagation()">
+                                        <label class="int-switch" style="cursor:${isAllLocked ? 'not-allowed' : 'pointer'};" onclick="event.stopPropagation()">
                                             <input type="checkbox" ${portalOn ? 'checked' : ''} ${isAllLocked ? 'disabled' : ''} onchange="window.toggleDrawerPortal('${escapeHTML(pKey)}', this.checked)">
                                             <span class="int-switch-slider"></span>
-                                        </span>
+                                        </label>
                                         ${portalOn ? `<span class="acl-sec-chevron">▸</span>` : `<span class="acl-sec-chevron" style="opacity:0.25;">▸</span>`}
                                         <span class="acl-portal-title">${escapeHTML(portalItem.label)}</span>
                                         ${!portalOn && q && hasSearchMatch ? `<span class="acl-portal-hint">Enable portal to configure</span>` : ''}
