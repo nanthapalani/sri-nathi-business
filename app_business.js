@@ -19,10 +19,10 @@ import { initSyncUI } from './sync_ui.js?v=1';
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=39';
 import { renderBranchesTab } from './tabs/branches.js?v=47';
-import { renderDevicesTab } from './tabs/devices.js?v=3';
+import { renderDevicesTab } from './tabs/devices.js?v=4';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=36';
 import { renderAccessTab } from './tabs/access.js?v=44';
-import { renderSessionsTab } from './tabs/sessions.js?v=39';
+import { renderSessionsTab } from './tabs/sessions.js?v=40';
 import { renderIntegrationsTab } from './tabs/integrations.js?v=43';
 import { renderBrandingTab } from './tabs/branding.js?v=37';
 import { renderActivityTab } from './tabs/activity.js?v=36';

@@ -41,6 +41,8 @@ const apiHeaders = (method = 'GET', url = '', body = '') => {
     return h;
 };
 
+const toPathId = (id) => encodeURIComponent(String(id || '').replace(':', '-'));
+
 const apiReq = async (path, opts = {}) => {
     const method = (opts.method || 'GET').toUpperCase();
     const url = `${API_BASE}${path}`;
@@ -390,7 +392,7 @@ window.saveDeviceMapping = async (deviceId) => {
         employee_id: document.getElementById('dev-map-emp')?.value.trim() || null,
         notes: document.getElementById('dev-map-notes')?.value.trim() || null,
     });
-    const r = await apiReq(`/api/business/devices/${encodeURIComponent(deviceId)}/mapping`, { method: 'PUT', body: bodyStr });
+    const r = await apiReq(`/api/business/devices/${toPathId(deviceId)}/mapping`, { method: 'PUT', body: bodyStr });
     if (r.ok) {
         closeSlideDrawer();
         showToast('Device mapping saved', 'success');
@@ -410,7 +412,7 @@ window.runDeviceAction = async (deviceId, deviceName, action, isDestructive) => 
     showLoading(`Sending '${action}' to ${deviceName}...`);
     try {
         const bodyStr = JSON.stringify({ action, reason, confirm: Boolean(isDestructive) });
-        const r = await apiReq(`/api/business/devices/${encodeURIComponent(deviceId)}/action`, { method: 'POST', body: bodyStr });
+        const r = await apiReq(`/api/business/devices/${toPathId(deviceId)}/action`, { method: 'POST', body: bodyStr });
         if (r.ok) {
             showToast(r.data?.message || `Action '${action}' sent`, 'success');
             devState.actionsLoaded = false;
@@ -430,7 +432,7 @@ window.openDeviceSoftwareDrawer = async (deviceId, deviceName) => {
         `<div style="padding:18px;color:var(--text-muted);font-size:12.5px;">Loading installed software from Endpoint Central...</div>`,
         `<button type="button" class="btn btn-secondary" onclick="window.closeSlideDrawer()">Close</button>`
     );
-    const r = await apiReq(`/api/business/devices/${encodeURIComponent(deviceId)}/software`);
+    const r = await apiReq(`/api/business/devices/${toPathId(deviceId)}/software`);
     if (!r.ok || !r.data) {
         openSlideDrawer(
             `Software / Apps · ${deviceName}`,

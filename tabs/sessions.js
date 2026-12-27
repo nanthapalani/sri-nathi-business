@@ -1073,7 +1073,7 @@ window.revokeAllUserSessions = async (employeeId, empName, count = 0) => {
                 const bound = allMdm.filter(d => String(d.employee_id || '').toLowerCase() === String(employeeId).toLowerCase() && d.status !== 'retired');
                 if (bound.length > 0 && confirm(`Also lock ${bound.length} bound mobile device(s) for "${empName}" in Endpoint Central?\n\n${bound.map(b => b.device_name || b.id).join('\n')}`)) {
                     for (const dev of bound) {
-                        const lockUrl = `${API_BASE}/api/business/devices/${encodeURIComponent(dev.id)}/action`;
+                        const lockUrl = `${API_BASE}/api/business/devices/${encodeURIComponent(String(dev.id || '').replace(':', '-'))}/action`;
                         const lockBody = JSON.stringify({ action: 'lock', confirm: true, reason: `User sessions revoked for ${empName}` });
                         await fetch(lockUrl, { method: 'POST', headers: getAuthHeaders('POST', lockUrl, lockBody), body: lockBody });
                     }
