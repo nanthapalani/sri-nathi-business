@@ -313,7 +313,10 @@ export const triggerBootSequence = (renderCallback) => {
     const bootLoader = document.getElementById('boot-loader');
     if (bootLoader) bootLoader.style.display = 'none';
     
-    // Fetch data
+    // Only connect WebSocket and fetch CORE_BOOT_KEYS after a valid login session is established
+    if (typeof window.ensureWebSocketConnected === 'function') {
+        window.ensureWebSocketConnected();
+    }
     if (window.fetchDatabaseState) {
         window.fetchDatabaseState();
     }

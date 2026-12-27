@@ -8,7 +8,7 @@ import {
     renderEmptyState,
     escapeHTML
 } from '../utils.js';
-import { getDB, SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=16';
+import { getDB, SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=17';
 
 const infraQueueState = { count: 0, fetchedAt: 0, fetching: false };
 const refreshInfraQueueCount = () => {

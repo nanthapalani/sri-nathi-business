@@ -1,4 +1,4 @@
-import { getDB, saveDB, LAST_SYNC_STATE, flushOfflineQueue, getOfflineQueueCount } from '/shared/db.js?v=16';
+import { getDB, saveDB, LAST_SYNC_STATE, flushOfflineQueue, getOfflineQueueCount } from '/shared/db.js?v=17';
 import { API_BASE } from './utils.js';
 
 window.auditLogs = [];
@@ -315,9 +315,10 @@ export const syncBackend = async (options = {}) => {
             await refreshOfflineQueueCountCache();
             emitSyncState({ pct: 42 });
 
-            // Stage 4: Pull latest tables from PostgreSQL with real per-table progress
-            setStage('pull_db', 44, 'Syncing PostgreSQL tables…', 'Fetching master records');
+            // Stage 4: Refresh core + currently loaded lazy tables in parallel
+            setStage('pull_db', 44, 'Syncing PostgreSQL tables…', 'Refreshing active datasets');
             if (typeof window.fetchDatabaseState === 'function') {
+                const loaded = typeof window.getLoadedCollectionKeys === 'function' ? window.getLoadedCollectionKeys() : [];
                 await window.fetchDatabaseState((key, index, total) => {
                     const ratio = total > 0 ? Math.min(1, index / total) : 1;
                     const pct = 44 + ratio * 34; // 44% -> 78%
@@ -327,14 +328,12 @@ export const syncBackend = async (options = {}) => {
                         stageLabel: 'Syncing PostgreSQL tables…',
                         detail: `${label} (${Math.min(index, total)}/${total})`
                     });
-                });
+                }, { force: true, keys: loaded.length ? loaded : null });
             }
 
             // Stage 5: Pull supplementary IT metadata
-            setStage('pull_meta', 80, 'Refreshing RBAC, audit & groups…', 'Audit logs');
+            setStage('pull_meta', 82, 'Refreshing audit, status & groups…', 'Audit logs');
             await window.fetchAuditLogs();
-            emitSyncState({ pct: 85, detail: 'RBAC roles & bindings' });
-            await window.fetchRbacData();
             emitSyncState({ pct: 90, detail: 'System health status' });
             await window.fetchSystemStatus();
             if (typeof window.fetchBusinessGroupsList === 'function') {

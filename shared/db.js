@@ -68,32 +68,53 @@ const getUnitId = () => {
   }
   return 'unit-1';
 };
-const get_allowed_keys_for_current_origin = () => {
+const get_portal_key_profile = () => {
+  const portalId = String(window.__PORTAL_ID__ || '').toLowerCase();
   const hostname = window.location.hostname.toLowerCase();
   const port = window.location.port;
-  if (port === "8001" || hostname.includes("customer")) {
-    return ["customers", "catering_orders", "menu", "reviews", "units"];
+
+  if (portalId === 'business' || hostname.includes('business.') || hostname === '10.30.0.11') {
+    return {
+      core: ["business_groups", "units", "business_settings"],
+      lazy: ["employees", "audit_logs"],
+    };
+  } else if (port === "8001" || hostname.includes("customer")) {
+    return {
+      core: ["units", "menu"],
+      lazy: ["catering_orders", "reviews"],
+    };
   } else if (port === "8002" || hostname.includes("fin.")) {
-    return ["vendors", "utility_bills", "expenses", "invoices", "menu", "units", "payroll_ledger"];
+    return {
+      core: ["business_groups", "units"],
+      lazy: ["vendors", "utility_bills", "expenses", "invoices", "payroll_ledger"],
+    };
   } else if (port === "8003" || hostname.includes("hrms.")) {
-    return [
-      "employees", "hr_requests", "customers", "units", "payroll_ledger",
-      "menu", "invoices", "catering_orders", "inventory", "compliance_licenses",
-      "vendors", "utility_bills", "expenses", "aggregator_orders",
-      "business_settings", "audit_logs", "storage", "pos_table_sessions"
-    ];
+    return {
+      core: ["business_groups", "units", "employees"],
+      lazy: ["hr_requests", "payroll_ledger", "compliance_licenses", "attendance_punches"],
+    };
   } else if (port === "8004" || hostname.includes("customer-hub")) {
-    return ["customers", "reviews", "enquiries", "units", "catering_orders"];
+    return {
+      core: ["units"],
+      lazy: ["reviews", "enquiries", "catering_orders"],
+    };
   } else {
-    // Sales Portal (port 8000) has full access
-    return [
-      "business_groups", "units", "employees", "hr_requests", "menu", "vehicles", 
-      "customers", "catering_orders", "invoices", "audit_logs", 
-      "inventory", "compliance_licenses", "utility_bills", "expenses", 
-      "vendors", "payroll_ledger", "pos_table_sessions", "aggregator_orders",
-      "business_settings", "storage"
-    ];
+    return {
+      core: ["business_groups", "units", "menu"],
+      lazy: [
+        "employees", "hr_requests", "vehicles",
+        "customers", "catering_orders", "invoices", "audit_logs",
+        "inventory", "compliance_licenses", "utility_bills", "expenses",
+        "vendors", "payroll_ledger", "pos_table_sessions", "aggregator_orders",
+        "business_settings", "storage"
+      ],
+    };
   }
+};
+
+const get_allowed_keys_for_current_origin = () => {
+  const profile = get_portal_key_profile();
+  return [...profile.core, ...profile.lazy];
 };
 
 // ==========================================
@@ -522,9 +543,15 @@ const flushOfflineQueue = async () => {
   }
 };
 window.addEventListener('online', flushOfflineQueue);
-const allowedKeys = get_allowed_keys_for_current_origin();
+const portalProfile = get_portal_key_profile();
+const CORE_BOOT_KEYS = portalProfile.core;
+const allowedKeys = [...portalProfile.core, ...portalProfile.lazy];
 const LOCAL_DB_CACHE = {};
 const LAST_SYNC_STATE = {}; // For diffing
+const _fetchedAtByKey = new Map();
+const _inflightByKey = new Map();
+let _bootFetchPromise = null;
+const DEFAULT_COLLECTION_TTL_MS = 60000;
 // Pre-populate cache with empty arrays unconditionally so sync access doesn't throw undefined errors
 for (const key of allowedKeys) {
     if (typeof LOCAL_DB_CACHE[key] === 'undefined') {
@@ -533,6 +560,79 @@ for (const key of allowedKeys) {
     }
 }
 const activeUnitId = getUnitId();
+
+const hasValidActiveSession = () => {
+  const token = getActiveAuthToken();
+  if (!token || isJwtExpired(token)) return false;
+  return true;
+};
+
+export const markCollectionStale = (key) => {
+  if (!key) return;
+  _fetchedAtByKey.delete(key);
+};
+window.markCollectionStale = markCollectionStale;
+
+export const getLoadedCollectionKeys = () => Array.from(_fetchedAtByKey.keys());
+window.getLoadedCollectionKeys = getLoadedCollectionKeys;
+
+const fetchSingleCollection = async (key) => {
+  if (_inflightByKey.has(key)) return _inflightByKey.get(key);
+  const p = (async () => {
+    try {
+      const unitId = getUnitId() || activeUnitId;
+      const data = await SecureAPIConnector.get(key, unitId);
+      if (window._authExpiryHandled) return;
+      if (data !== null) {
+        let hydrated = data;
+        if (key === 'units' && Array.isArray(data)) {
+          hydrated = data.filter(isPhysicalLocationRecord);
+        } else if (key === 'business_groups' && !Array.isArray(data)) {
+          hydrated = Array.isArray(data.data) ? data.data : (Array.isArray(data.groups) ? data.groups : []);
+        }
+        LOCAL_DB_CACHE[key] = hydrated;
+        LAST_SYNC_STATE[key] = JSON.parse(JSON.stringify(hydrated));
+      } else {
+        LOCAL_DB_CACHE[key] = key === 'business_settings' ? {} : [];
+        LAST_SYNC_STATE[key] = key === 'business_settings' ? {} : [];
+      }
+      _fetchedAtByKey.set(key, Date.now());
+    } catch (e) {
+      if (!window._authExpiryHandled) {
+        console.error(`Failed to fetch key ${key}:`, e);
+      }
+    } finally {
+      _inflightByKey.delete(key);
+    }
+  })();
+  _inflightByKey.set(key, p);
+  return p;
+};
+
+export const ensureCollections = async (keys = [], options = {}) => {
+  if (window._authExpiryHandled) return;
+  if (!hasValidActiveSession()) return;
+  const { force = false, ttlMs = DEFAULT_COLLECTION_TTL_MS, onProgress = null } = options;
+  const uniqueKeys = Array.from(new Set((keys || []).filter(k => allowedKeys.includes(k))));
+  const now = Date.now();
+  const toFetch = uniqueKeys.filter(k => {
+    if (force) return true;
+    const fetchedAt = _fetchedAtByKey.get(k) || 0;
+    return (now - fetchedAt) > ttlMs;
+  });
+  if (!toFetch.length) return;
+
+  let done = 0;
+  const total = toFetch.length;
+  await Promise.allSettled(toFetch.map(async (key) => {
+    await fetchSingleCollection(key);
+    done += 1;
+    if (typeof onProgress === 'function') {
+      try { onProgress(key, done, total); } catch (_) {}
+    }
+  }));
+};
+window.ensureCollections = ensureCollections;
 // Phase 4: Data Fetching and Synchronization
 const applyOfflineQueueToCache = () => {
   return new Promise(async (resolve) => {
@@ -577,64 +677,53 @@ const isPhysicalLocationRecord = (u) => {
   return uid !== 'mgmt' && ucode !== 'MGMT';
 };
 
-window.fetchDatabaseState = async (onProgress = null) => {
+window.fetchDatabaseState = async (onProgress = null, options = {}) => {
   if (window._authExpiryHandled) return;
 
   const token = getActiveAuthToken();
   const user = hasActiveUser();
-  if (user && (!token || isJwtExpired(token))) {
-    console.warn("[DB] fetchDatabaseState: Token expired or missing. Halting sync and expiring session.");
-    SecureAPIConnector.handleAuthExpiry();
+  if (!token || isJwtExpired(token)) {
+    if (user) {
+      console.warn("[DB] fetchDatabaseState: Token expired or missing. Halting sync and expiring session.");
+      SecureAPIConnector.handleAuthExpiry();
+    }
     return;
   }
 
-  if (typeof flushOfflineQueue === 'function') {
-    await flushOfflineQueue();
+  const { force = false, keys = null, includeAll = false } = options || {};
+  const targetKeys = Array.isArray(keys) && keys.length
+    ? keys
+    : (includeAll ? allowedKeys : CORE_BOOT_KEYS);
+
+  // Deduplicate concurrent boot calls unless explicitly forced
+  if (!force && !keys && !includeAll && _bootFetchPromise) {
+    return _bootFetchPromise;
   }
-  const totalKeys = allowedKeys.length || 1;
-  for (let i = 0; i < allowedKeys.length; i++) {
-    const key = allowedKeys[i];
-    if (window._authExpiryHandled) break;
-    if (typeof onProgress === 'function') {
-      try { onProgress(key, i, totalKeys); } catch (_) {}
+
+  const run = async () => {
+    if (typeof flushOfflineQueue === 'function') {
+      await flushOfflineQueue();
     }
-    try {
-      const data = await SecureAPIConnector.get(key, activeUnitId);
-      if (window._authExpiryHandled) break;
-      if (data !== null) {
-        let hydrated = data;
-        if (key === 'units' && Array.isArray(data)) {
-          hydrated = data.filter(isPhysicalLocationRecord);
-        } else if (key === 'business_groups' && !Array.isArray(data)) {
-          hydrated = Array.isArray(data.data) ? data.data : (Array.isArray(data.groups) ? data.groups : []);
-        }
-        LOCAL_DB_CACHE[key] = hydrated;
-        LAST_SYNC_STATE[key] = JSON.parse(JSON.stringify(hydrated)); // Deep clone for diffing
-      } else {
-        LOCAL_DB_CACHE[key] = [];
-        LAST_SYNC_STATE[key] = [];
-      }
-    } catch (e) {
-      if (window._authExpiryHandled) break;
-      console.error(`Failed to fetch key ${key}:`, e);
-      LOCAL_DB_CACHE[key] = [];
-      LAST_SYNC_STATE[key] = []; // Missing sync state on catch
+    await ensureCollections(targetKeys, { force, ttlMs: DEFAULT_COLLECTION_TTL_MS, onProgress });
+    if (!Array.isArray(LOCAL_DB_CACHE.business_groups)) {
+      LOCAL_DB_CACHE.business_groups = [];
     }
-    if (typeof onProgress === 'function') {
-      try { onProgress(key, i + 1, totalKeys); } catch (_) {}
-    }
+    if (window._authExpiryHandled) return;
+    await applyOfflineQueueToCache();
+    if (typeof window.render === "function") window.render();
+  };
+
+  if (!force && !keys && !includeAll) {
+    _bootFetchPromise = run().finally(() => { _bootFetchPromise = null; });
+    return _bootFetchPromise;
   }
-  if (!Array.isArray(LOCAL_DB_CACHE.business_groups)) {
-    LOCAL_DB_CACHE.business_groups = [];
-  }
-  if (window._authExpiryHandled) return;
-  await applyOfflineQueueToCache();
-  if (typeof window.render === "function") window.render();
+  return run();
 };
 window.resetAppCache = async () => {
   try {
     indexedDB.deleteDatabase('SriNathiOfflineDB');
   } catch(e) {}
+  _fetchedAtByKey.clear();
   for (const key of allowedKeys) {
     if (key !== 'units') {
       LOCAL_DB_CACHE[key] = [];
@@ -643,6 +732,7 @@ window.resetAppCache = async () => {
   }
 };
 export const fetchDatabaseState = window.fetchDatabaseState;
+export { CORE_BOOT_KEYS };
 // Initial Data Load (Only if logged in and not an isolated single-page popup)
 const isIsolatedPopup = typeof window !== 'undefined' && (
     window.location.search.includes('sid=') || 
@@ -656,11 +746,9 @@ const startupUser = hasActiveUser();
 if (startupUser && (!startupToken || isJwtExpired(startupToken))) {
   console.warn("[DB] Found cached session with expired or missing token. Evicting stale credentials.");
   SecureAPIConnector.handleAuthExpiry();
-} else if (!isIsolatedPopup && (startupToken || startupUser || SecureStorage.getItem('sri_nathi_session_token') || SecureStorage.getItem('sri_nathi_session_customer'))) {
+} else if (!isIsolatedPopup && window.__PORTAL_ID__ !== 'business' && startupToken && !isJwtExpired(startupToken) && startupUser) {
   if (typeof window.fetchDatabaseState === 'function') {
       window.fetchDatabaseState().catch(e => console.error("Initial DB fetch failed", e));
-  } else {
-      console.warn("fetchDatabaseState not defined yet; deferring fetch.");
   }
 } else {
   // Populate cache with empty arrays so the app can render safely before login
@@ -827,6 +915,8 @@ const initWebSocket = () => {
           return;
         }
         
+        // Mark key fresh/stale so lazy tabs stay accurate
+        markCollectionStale(key);
         // Notify the UI to re-render
         window.dispatchEvent(new CustomEvent('db_sync_updated', { detail: { key, action: msg.action, payload: msg.payload } }));
         
@@ -853,7 +943,10 @@ const initWebSocket = () => {
     _wsReconnectTimer = setTimeout(initWebSocket, 5000);
   }
 };
-initWebSocket();
+window.ensureWebSocketConnected = initWebSocket;
+if (hasValidActiveSession()) {
+  initWebSocket();
+}
 export const getDB = () => {
   if (!Array.isArray(LOCAL_DB_CACHE.business_groups)) {
     LOCAL_DB_CACHE.business_groups = [];

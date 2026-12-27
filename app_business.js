@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector, logAudit, syncLastStateKey } from '/shared/db.js?v=16';
+import { getDB, saveDB, SecureAPIConnector, logAudit, syncLastStateKey, ensureCollections } from '/shared/db.js?v=17';
 import {
     getIcons,
     showToast,
@@ -12,8 +12,8 @@ import {
     renderEmptyState,
     escapeHTML
 } from './utils.js';
-import { initAuth } from './auth.js';
-import { initSync, syncBackend } from './sync.js?v=3';
+import { initAuth } from './auth.js?v=2';
+import { initSync, syncBackend } from './sync.js?v=4';
 import { initSyncUI } from './sync_ui.js?v=1';
 
 // Module Tab Imports
@@ -177,6 +177,10 @@ export const navigateTab = (tabName) => {
     render();
     if (window.currentTab === 'data_studio' && window.fetchStudioTable) {
         window.fetchStudioTable(window.activeStudioTable || 'business_groups');
+    } else if (window.currentTab === 'branding') {
+        ensureCollections(['business_settings']).then(() => { if (window.currentTab === 'branding') render(); });
+    } else if (window.currentTab === 'activity') {
+        ensureCollections(['audit_logs']).then(() => { if (window.currentTab === 'activity') render(); });
     } else {
         refreshActiveTelemetryTab();
     }
