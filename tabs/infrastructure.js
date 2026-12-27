@@ -8,7 +8,28 @@ import {
     renderEmptyState,
     escapeHTML
 } from '../utils.js';
-import { getDB, SecureAPIConnector } from '/shared/db.js?v=16';
+import { getDB, SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=16';
+
+const infraQueueState = { count: 0, fetchedAt: 0, fetching: false };
+const refreshInfraQueueCount = () => {
+    if (infraQueueState.fetching || (Date.now() - infraQueueState.fetchedAt) < 5000) return;
+    infraQueueState.fetching = true;
+    infraQueueState.fetchedAt = Date.now();
+    getOfflineQueueCount()
+        .then((n) => {
+            const next = Number(n || 0);
+            if (next !== infraQueueState.count) {
+                infraQueueState.count = next;
+                const el = document.getElementById('live-queue-val');
+                if (el) {
+                    el.textContent = `${next} Pending`;
+                    el.style.color = next > 0 ? 'var(--warning)' : 'var(--success)';
+                }
+            }
+        })
+        .catch(() => {})
+        .finally(() => { infraQueueState.fetching = false; });
+};
 
 const TRACKER_SLOTS = 40;
 const SAMPLES_STORAGE_KEY = 'sri_nathi_live_ping_samples';
@@ -346,14 +367,8 @@ export const renderInfrastructureTab = () => {
         measureSystemLatency();
     }, 3000);
 
-    const offlineQueue = (() => {
-        try {
-            const q = JSON.parse(localStorage.getItem('sri_nathi_offline_queue') || '[]');
-            return Array.isArray(q) ? q : [];
-        } catch (_) {
-            return [];
-        }
-    })();
+    refreshInfraQueueCount();
+    const offlineQueueCount = infraQueueState.count;
 
     const backups = (() => {
         try {
@@ -452,8 +467,8 @@ export const renderInfrastructureTab = () => {
                 <div class="metric-strip-item">
                     <div class="monogram-badge badge-blue">${icons.refresh}</div>
                     <div>
-                        <div class="metric-strip-val" id="live-queue-val" style="color: ${offlineQueue.length > 0 ? 'var(--warning)' : 'var(--success)'};">
-                            ${offlineQueue.length} Pending
+                        <div class="metric-strip-val" id="live-queue-val" style="color: ${offlineQueueCount > 0 ? 'var(--warning)' : 'var(--success)'};">
+                            ${offlineQueueCount} Pending
                         </div>
                         <div class="metric-strip-label">Offline Sync Queue</div>
                     </div>
@@ -686,7 +701,7 @@ export const renderInfrastructureTab = () => {
                             <div class="action-card-icon badge-green">${icons.refresh}</div>
                             <div>
                                 <div class="action-card-title">Flush Pending Transaction Queue</div>
-                                <div class="action-card-desc">Sync outstanding offline mutations (${offlineQueue.length} queued)</div>
+                                <div class="action-card-desc">Sync outstanding offline mutations (${offlineQueueCount} queued)</div>
                             </div>
                         </div>
 
@@ -855,39 +870,31 @@ const formatByteSize = (bytes) => {
 };
 
 window.triggerLiveBackup = async () => {
-    showLoading('Generating verified point-in-time archive snapshot...');
+    showLoading('Running PostgreSQL pg_dump backup...');
     try {
-        const db = getDB();
-        const serialized = JSON.stringify(db);
-        const snapId = `snap-${new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14)}`;
-        const totalRecords =
-            (db.menu || []).length +
-            (db.invoices || []).length +
-            (db.employees || []).length +
-            (db.customers || []).length +
-            (db.audit_logs || []).length +
-            (db.units || []).length;
-        const hash = await computeSHA256(serialized);
+        const res = await apiCall('/api/business/backup/trigger', { method: 'POST' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || (json.status && json.status !== 'success')) {
+            showToast(json.detail || json.message || `Backup failed (HTTP ${res.status})`, 'error');
+            return;
+        }
+        const d = json.data || {};
         const snapData = {
-            id: snapId,
+            id: d.backupFile || `snap-${new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14)}`,
             timestamp: new Date().toISOString(),
-            size: formatByteSize(new Blob([serialized]).size),
-            records: totalRecords,
-            hash,
+            size: formatByteSize(Number(d.sizeBytes || 0)),
+            records: 'PG Dump',
+            hash: 'Server gzip',
             status: 'VERIFIED'
         };
-
         const existingBackups = JSON.parse(localStorage.getItem('sri_nathi_backups') || '[]');
         existingBackups.unshift(snapData);
-        localStorage.setItem('sri_nathi_backups', JSON.stringify(existingBackups));
+        localStorage.setItem('sri_nathi_backups', JSON.stringify(existingBackups.slice(0, 20)));
 
-        try {
-            await apiCall('/api/business/backup/trigger', { method: 'POST' });
-        } catch (_) {}
-
-        showSuccessOverlay(`Archive snapshot "${snapId}" generated & verified.`);
-    } catch (_) {
-        showToast('Failed to generate archive snapshot', 'error');
+        showSuccessOverlay(json.message || `Snapshot created: ${snapData.id} (${snapData.size})`);
+        await loadInfrastructureTelemetry(true);
+    } catch (e) {
+        showToast(e?.message || 'Failed to trigger database backup', 'error');
     } finally {
         hideLoading();
         if (window.renderTabContentDOM) window.renderTabContentDOM();
@@ -909,11 +916,18 @@ window.downloadBackupSnapshot = (snapId) => {
 };
 
 window.optimizeDatabase = async () => {
-    showLoading('Running storage diagnostics & telemetry refresh...');
+    showLoading('Running PostgreSQL ANALYZE on core tables...');
     try {
-        await apiCall('/api/business/maintenance/optimize', { method: 'POST' }).catch(() => null);
+        const res = await apiCall('/api/business/maintenance/optimize', { method: 'POST' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || (json.status && json.status !== 'success')) {
+            showToast(json.detail || json.message || `Optimization failed (HTTP ${res.status})`, 'error');
+            return;
+        }
         await Promise.all([measureSystemLatency(), loadInfrastructureTelemetry(true)]);
-        showSuccessOverlay('Storage diagnostics & telemetry probe complete.');
+        showSuccessOverlay(json.message || 'PostgreSQL statistics refreshed.');
+    } catch (e) {
+        showToast(e?.message || 'Optimization request failed', 'error');
     } finally {
         hideLoading();
     }
@@ -935,9 +949,17 @@ window.flushSyncQueue = async () => {
 window.purgeExpiredSessions = async () => {
     showLoading('Retiring expired session records...');
     try {
-        await apiCall('/api/business/maintenance/purge-sessions', { method: 'POST' }).catch(() => null);
+        const res = await apiCall('/api/business/maintenance/purge-sessions', { method: 'POST' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || (json.status && json.status !== 'success')) {
+            showToast(json.detail || json.message || `Cleanup failed (HTTP ${res.status})`, 'error');
+            return;
+        }
+        window._sessionsTelemetryCache = null;
         await loadInfrastructureTelemetry(true);
-        showSuccessOverlay('Expired session cleanup executed.');
+        showSuccessOverlay(json.message || 'Expired session cleanup executed.');
+    } catch (e) {
+        showToast(e?.message || 'Session cleanup request failed', 'error');
     } finally {
         hideLoading();
     }

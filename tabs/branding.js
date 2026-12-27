@@ -1,17 +1,29 @@
-import { getDB } from '/shared/db.js?v=16';
-import { getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=16';
+import { API_BASE, getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js';
 
 export const renderBrandingTab = () => {
     const icons = getIcons();
     const db = getDB();
     const dbSettings = db.business_settings || {};
-    const settings = Object.keys(dbSettings).length > 0 ? dbSettings : JSON.parse(localStorage.getItem('sri_nathi_settings') || '{}');
+    const settings = (dbSettings && Object.keys(dbSettings).length > 0) ? dbSettings : {};
 
-    const companyName = settings.companyName || settings.company_name || 'Sri Nathi';
+    const companyName = settings.companyName || settings.company_name || '';
     const legalEntity = settings.legalEntity || settings.legal_entity || '';
-    const gstin = settings.gstin || settings.default_gstin || '';
-    const fssai = settings.fssai || '';
-    const receiptFooter = settings.receiptFooter || 'Thank you for dining with Sri Nathi. Please visit us again!';
+    const gstin = settings.defaultGstin || settings.gstin || settings.default_gstin || '';
+    const fssai = settings.fssai || settings.fssaiNumber || '';
+    const receiptFooter = settings.receiptFooter || settings.receipt_footer || '';
+    const currency = settings.currency || 'INR (₹)';
+
+    const gstinValid = /^[0-9A-Z]{15}$/i.test(String(gstin).trim());
+    const fssaiValid = /^[0-9]{14}$/.test(String(fssai).trim());
+    const profileReady = gstinValid && fssaiValid;
+    const badgeClass = profileReady ? 'badge-active' : ((gstin || fssai) ? 'badge-warning' : 'badge-inactive');
+    const badgeText = profileReady ? 'Format Verified' : ((gstin || fssai) ? 'Incomplete' : 'Not Configured');
+    const statusHeadline = profileReady
+        ? 'GSTIN (15-char) & FSSAI (14-digit) formats valid'
+        : (!gstin && !fssai
+            ? 'Tax & FSSAI identifiers have not been configured yet'
+            : `${!gstinValid ? 'GSTIN must be 15 alphanumeric chars. ' : ''}${!fssaiValid ? 'FSSAI must be 14 digits.' : ''}`);
 
     return `
         <div class="content-wrapper">
@@ -54,18 +66,18 @@ export const renderBrandingTab = () => {
                 <!-- 2. Compliance & Verification Status -->
                 <div class="bento-card col-span-6">
                     <div class="bento-card-header">
-                        <h3>Compliance &amp; Verification Status</h3>
-                        <span class="status-badge badge-active">Verified Standard</span>
+                        <h3>Compliance &amp; Identifier Status</h3>
+                        <span class="status-badge ${badgeClass}">${badgeText}</span>
                     </div>
                     <div class="bento-card-body">
                         <div style="display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;">
                             <div style="flex: 1; min-width: 200px;">
-                                <strong style="font-size: 13.5px; color: var(--text-primary);">GSTIN &amp; FSSAI Verification Active</strong>
+                                <strong style="font-size: 13.5px; color: var(--text-primary);">${escapeHTML(statusHeadline)}</strong>
                                 <div style="font-size: 12.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.45;">
-                                    Invoicing formulas and legal disclaimers are compliant with regional hospitality taxation standards.
+                                    Stored directly in PostgreSQL (<code class="code-mono">public.business_settings</code>) for receipt headers and statutory tax reporting.
                                 </div>
                             </div>
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.saveBrandingSettings()">Verify &amp; Update</button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.saveBrandingSettings()">Save &amp; Validate</button>
                         </div>
                     </div>
                 </div>
@@ -125,7 +137,7 @@ export const renderBrandingTab = () => {
                                 <div class="property-desc">Base currency used for all point-of-sale terminals and invoice ledgers.</div>
                             </div>
                             <div style="width: min(340px, 100%);">
-                                <input type="text" id="brand-currency" class="form-input" value="INR (₹)" disabled style="background: var(--bg-surface-secondary); color: var(--text-muted);">
+                                <input type="text" id="brand-currency" class="form-input" value="${escapeHTML(currency)}" placeholder="INR (₹)">
                             </div>
                         </div>
 
@@ -146,34 +158,59 @@ export const renderBrandingTab = () => {
 };
 
 window.saveBrandingSettings = async () => {
+    const db = getDB();
+    const currentId = db.business_settings?.id || 'sri_nathi';
     const payload = {
+        id: currentId,
         companyName: document.getElementById('brand-name').value.trim(),
         legalEntity: document.getElementById('brand-legal').value.trim(),
-        gstin: document.getElementById('brand-gstin').value.trim(),
+        gstin: document.getElementById('brand-gstin').value.trim().toUpperCase(),
         fssai: document.getElementById('brand-fssai').value.trim(),
+        currency: (document.getElementById('brand-currency')?.value || 'INR (₹)').trim(),
         receiptFooter: document.getElementById('brand-receipt-footer').value.trim()
     };
 
-    showLoading('Saving brand profile in database...');
-    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
+    if (!payload.companyName) {
+        showToast('Brand / Display Name is required', 'error');
+        return;
+    }
 
+    showLoading('Saving brand profile to PostgreSQL...');
     try {
-        localStorage.setItem('sri_nathi_settings', JSON.stringify(payload));
+        const url = `${API_BASE}/api/business/settings`;
+        const bodyStr = JSON.stringify({ settings: payload });
+        const headers = SecureAPIConnector?.getHeaders
+            ? SecureAPIConnector.getHeaders('POST', url, bodyStr)
+            : { 'Content-Type': 'application/json' };
+        if (!headers['Authorization']) {
+            const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+        }
 
-        try {
-            await fetch('/api/business/settings', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({ settings: payload })
-            });
-        } catch (apiErr) {}
+        const res = await fetch(url, { method: 'POST', headers, body: bodyStr });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || (json.status && json.status !== 'success')) {
+            showToast(json.detail || json.message || `Save failed (HTTP ${res.status})`, 'error');
+            return;
+        }
 
-        showSuccessOverlay('Brand and legal profile saved successfully');
+        db.business_settings = {
+            ...(db.business_settings || {}),
+            id: currentId,
+            companyName: payload.companyName,
+            company_name: payload.companyName,
+            legalEntity: payload.legalEntity,
+            legal_entity: payload.legalEntity,
+            defaultGstin: payload.gstin,
+            default_gstin: payload.gstin,
+            fssai: payload.fssai,
+            currency: payload.currency,
+            receiptFooter: payload.receiptFooter,
+            receipt_footer: payload.receiptFooter
+        };
+        showSuccessOverlay('Brand and legal profile saved to PostgreSQL');
     } catch (e) {
-        showToast('Failed to save settings', 'error');
+        showToast(e?.message || 'Failed to save settings', 'error');
     } finally {
         hideLoading();
         if (window.renderTabContentDOM) window.renderTabContentDOM();

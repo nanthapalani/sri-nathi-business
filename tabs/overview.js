@@ -1,4 +1,4 @@
-import { SecureAPIConnector } from '/shared/db.js?v=16';
+import { SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=16';
 import {
     API_BASE,
     escapeHTML,
@@ -41,14 +41,27 @@ const getAuthHeaders = (method = 'GET', url = '', body = '') => {
     return base;
 };
 
+const overviewQueueState = { count: 0, fetchedAt: 0, fetching: false };
+const refreshOverviewQueueCount = () => {
+    if (overviewQueueState.fetching || (Date.now() - overviewQueueState.fetchedAt) < 5000) return;
+    overviewQueueState.fetching = true;
+    overviewQueueState.fetchedAt = Date.now();
+    getOfflineQueueCount()
+        .then((n) => {
+            const next = Number(n || 0);
+            if (next !== overviewQueueState.count) {
+                overviewQueueState.count = next;
+                if (window.currentTab === 'overview' && window.renderTabContentDOM) {
+                    window.renderTabContentDOM();
+                }
+            }
+        })
+        .catch(() => {})
+        .finally(() => { overviewQueueState.fetching = false; });
+};
 const getOfflineQueue = () => {
-    try {
-        const raw = localStorage.getItem('sri_nathi_offline_queue');
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-        return [];
-    }
+    refreshOverviewQueueCount();
+    return new Array(overviewQueueState.count);
 };
 
 const serviceBadgeClass = (status) => {
