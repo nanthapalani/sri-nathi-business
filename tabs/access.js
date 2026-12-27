@@ -42,7 +42,7 @@ const aclState = {
     drawerUserId: null,
     drawerDraft: null, // { full_access, allowed_unit_ids, permissions, revoke_sessions }
     drawerSearch: '',
-    drawerExpanded: new Set(['portals', 'console', 'sales', 'catering', 'inventory', 'finance', 'hrms', 'actions']),
+    drawerExpanded: new Set(['portals']),
     drawerDirtyCount: 0,
 };
 
@@ -96,7 +96,24 @@ const ensurePopoverCloser = () => {
 
 const rerender = () => {
     if (window.currentTab === 'access' && window.renderTabContentDOM) {
+        const bodyEl = document.querySelector('.acl-drawer-body');
+        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+        const activeEl = document.activeElement;
+        const wasSearch = activeEl && activeEl.id === 'acl-drawer-search-input';
+        const selStart = wasSearch ? activeEl.selectionStart : null;
+        const selEnd = wasSearch ? activeEl.selectionEnd : null;
+
         window.renderTabContentDOM();
+
+        const nextBody = document.querySelector('.acl-drawer-body');
+        if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll;
+        if (wasSearch) {
+            const nextSearch = document.getElementById('acl-drawer-search-input');
+            if (nextSearch) {
+                nextSearch.focus();
+                try { nextSearch.setSelectionRange(selStart, selEnd); } catch (_) {}
+            }
+        }
     }
 };
 
@@ -445,18 +462,20 @@ const renderPermissionsDrawerHTML = () => {
                     </div>
                 </div>
 
-                <div style="padding:10px 18px; border-bottom:1px solid var(--border); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                    <input type="text" class="form-input" style="flex:1;min-width:180px;padding:6px 10px;font-size:12.5px;" placeholder="Filter options..." value="${escapeHTML(aclState.drawerSearch)}" oninput="window.setDrawerSearch(this.value)">
+                <div class="acl-drawer-searchbar">
+                    <input id="acl-drawer-search-input" type="text" class="form-input" style="flex:1;min-width:160px;padding:6px 10px;font-size:12px;" placeholder="Filter options..." value="${escapeHTML(aclState.drawerSearch)}" oninput="window.setDrawerSearch(this.value)">
+                    <button type="button" class="acl-mini-btn" style="padding:5px 10px;" onclick="window.drawerExpandAll(true)">Expand All</button>
+                    <button type="button" class="acl-mini-btn" style="padding:5px 10px;" onclick="window.drawerExpandAll(false)">Collapse All</button>
                 </div>
 
                 <div class="acl-drawer-body">
                     ${!isMgmtLocked ? `
                         <div class="acl-sec">
-                            <div class="acl-sec-head">
+                            <div class="acl-sec-head" style="cursor:default;">
                                 <span>Location Scope</span>
-                                <span style="font-size:11px;color:var(--text-muted);">${draft.allowed_unit_ids.includes('*') ? 'All Locations' : `${draft.allowed_unit_ids.length} selected`}</span>
+                                <span class="acl-sec-count">${draft.allowed_unit_ids.includes('*') ? 'All Locations' : `${draft.allowed_unit_ids.length} selected`}</span>
                             </div>
-                            <div style="padding:10px 14px; display:flex; gap:10px; flex-wrap:wrap;">
+                            <div style="padding:10px 14px; display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border);">
                                 <label class="acl-scope-chip">
                                     <input type="checkbox" ${draft.allowed_unit_ids.includes('*') ? 'checked' : ''} onchange="window.toggleDrawerUnitScope('*', this.checked)">
                                     All Locations
@@ -477,20 +496,23 @@ const renderPermissionsDrawerHTML = () => {
                         const expanded = q ? true : aclState.drawerExpanded.has(grp.group_key);
                         const secTotal = matchedItems.reduce((s, it) => s + it.actions.length, 0);
                         const secOn = matchedItems.reduce((s, it) => s + it.actions.filter(a => draft.full_access || draft.permissions[it.key]?.[`can_${a}`]).length, 0);
+                        const pct = secTotal > 0 ? Math.round((secOn / secTotal) * 100) : 0;
+                        const isLockedRow = isMgmtLocked || draft.full_access;
                         return `
                             <div class="acl-sec">
-                                <div class="acl-sec-head" onclick="window.toggleDrawerSection('${escapeHTML(grp.group_key)}')">
-                                    <div style="display:flex;align-items:center;gap:8px;">
-                                        <span>${expanded ? '▾' : '▸'}</span>
+                                <div class="acl-sec-head ${expanded ? 'is-open' : ''}" onclick="window.toggleDrawerSection('${escapeHTML(grp.group_key)}')">
+                                    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                                        <span class="acl-sec-chevron">▸</span>
                                         <span>${escapeHTML(grp.label)}</span>
-                                        <span class="tabular-nums" style="font-size:11px;color:var(--text-muted);">${secOn}/${secTotal}</span>
                                     </div>
-                                    ${!isMgmtLocked && !draft.full_access ? `
-                                        <div style="display:flex;gap:4px;" onclick="event.stopPropagation()">
+                                    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;" onclick="event.stopPropagation()">
+                                        <div class="acl-sec-meter" title="${pct}%"><div style="width:${pct}%;"></div></div>
+                                        <span class="acl-sec-count tabular-nums ${secOn === secTotal && secTotal > 0 ? 'is-full' : ''}">${secOn}/${secTotal}</span>
+                                        ${!isLockedRow ? `
                                             <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', true)">All On</button>
                                             <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', false)">All Off</button>
-                                        </div>
-                                    ` : ''}
+                                        ` : ''}
+                                    </div>
                                 </div>
                                 ${expanded ? `
                                     <div class="acl-sec-items">
@@ -498,22 +520,19 @@ const renderPermissionsDrawerHTML = () => {
                                             const row = draft.permissions[it.key] || {};
                                             const expVal = row.expires_at ? String(row.expires_at).slice(0, 10) : '';
                                             return `
-                                                <div class="acl-item-row">
-                                                    <div style="flex:1; min-width:160px;">
-                                                        <div style="font-size:12.5px; font-weight:600; color:var(--text-primary);">${escapeHTML(it.label)}</div>
-                                                        <div class="code-mono" style="font-size:10px; color:var(--text-muted);">${escapeHTML(it.key)}</div>
-                                                    </div>
-                                                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                                                <div class="acl-item-row" title="${escapeHTML(it.key)}">
+                                                    <div class="acl-item-label">${escapeHTML(it.label)}</div>
+                                                    <div class="acl-item-actions">
                                                         ${it.actions.map(act => {
                                                             const checked = Boolean(draft.full_access || row[`can_${act}`]);
                                                             return `
-                                                                <label class="acl-toggle-pill ${checked ? 'is-on' : ''}">
-                                                                    <input type="checkbox" ${checked ? 'checked' : ''} ${(isMgmtLocked || draft.full_access) ? 'disabled' : ''} onchange="window.toggleDrawerPerm('${escapeHTML(it.key)}', '${escapeHTML(act)}', this.checked)">
+                                                                <label class="acl-toggle-pill ${checked ? 'is-on' : ''} ${isLockedRow ? 'is-locked' : ''}">
+                                                                    <input type="checkbox" ${checked ? 'checked' : ''} ${isLockedRow ? 'disabled' : ''} onchange="window.toggleDrawerPerm('${escapeHTML(it.key)}', '${escapeHTML(act)}', this.checked)">
                                                                     <span>${escapeHTML(aclState.actionLabels[act] || act)}</span>
                                                                 </label>
                                                             `;
                                                         }).join('')}
-                                                        ${!isMgmtLocked && !draft.full_access ? `
+                                                        ${!isLockedRow ? `
                                                             <input type="date" class="acl-expiry-input" value="${escapeHTML(expVal)}" title="Optional expiry date" onchange="window.setDrawerPermExpiry('${escapeHTML(it.key)}', this.value)">
                                                         ` : ''}
                                                     </div>
@@ -528,21 +547,24 @@ const renderPermissionsDrawerHTML = () => {
                 </div>
 
                 <div class="acl-drawer-foot">
-                    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-                        <span class="status-badge ${aclState.drawerDirtyCount > 0 ? 'badge-warning' : 'badge-inactive'}">
-                            ${aclState.drawerDirtyCount} pending change${aclState.drawerDirtyCount === 1 ? '' : 's'}
-                        </span>
-                        ${!isMgmtLocked ? `
+                    ${isMgmtLocked ? `
+                        <span style="font-size:12px;color:var(--text-muted);">Corporate Management accounts always hold Full Access.</span>
+                        <button type="button" class="btn btn-secondary" onclick="window.closeUserPermissionsDrawer()">Close</button>
+                    ` : `
+                        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                            <span class="status-badge ${aclState.drawerDirtyCount > 0 ? 'badge-warning' : 'badge-inactive'}">
+                                ${aclState.drawerDirtyCount} pending change${aclState.drawerDirtyCount === 1 ? '' : 's'}
+                            </span>
                             <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
                                 <input type="checkbox" ${draft.revoke_sessions ? 'checked' : ''} onchange="window.setDrawerRevokeSessions(this.checked)">
                                 Revoke active sessions
                             </label>
-                        ` : ''}
-                    </div>
-                    <div style="display:flex; gap:8px;">
-                        <button type="button" class="btn btn-secondary" onclick="window.closeUserPermissionsDrawer()">Discard</button>
-                        <button type="button" class="btn btn-primary" ${isMgmtLocked ? 'disabled' : ''} onclick="window.saveDrawerPermissions()">Save &amp; Apply Live</button>
-                    </div>
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" class="btn btn-secondary" onclick="window.closeUserPermissionsDrawer()">Discard</button>
+                            <button type="button" class="btn btn-primary" onclick="window.saveDrawerPermissions()">Save &amp; Apply Live</button>
+                        </div>
+                    `}
                 </div>
             </aside>
         </div>
@@ -769,12 +791,21 @@ window.openUserPermissionsDrawer = async (empId) => {
     aclState.drawerUserId = u.id;
     aclState.drawerSearch = '';
     aclState.drawerDirtyCount = 0;
+    aclState.drawerExpanded = new Set(['portals']);
     aclState.drawerDraft = {
         full_access: Boolean(u.full_access),
         allowed_unit_ids: [...(u.allowed_unit_ids || [])],
         permissions: JSON.parse(JSON.stringify(u.permissions || {})),
         revoke_sessions: false,
     };
+    rerender();
+};
+window.drawerExpandAll = (open) => {
+    if (open) {
+        aclState.drawerExpanded = new Set(aclState.catalog.map(g => g.group_key));
+    } else {
+        aclState.drawerExpanded = new Set();
+    }
     rerender();
 };
 window.closeUserPermissionsDrawer = () => {
