@@ -1115,7 +1115,8 @@ window.revokeActiveSession = async (sessionId, empName, isCurrent = false) => {
     updateSessionsDOM();
     showLoading('Revoking session...');
 
-    const url = `${API_BASE}/api/business/sessions/${encodeURIComponent(sessionId)}/revoke`;
+    const qs = isCurrent ? '?force=true' : '';
+    const url = `${API_BASE}/api/business/sessions/${encodeURIComponent(sessionId)}/revoke${qs}`;
     try {
         const res = await fetch(url, {
             method: 'POST',

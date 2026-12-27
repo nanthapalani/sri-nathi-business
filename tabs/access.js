@@ -102,12 +102,51 @@ const buildEmployeeSessionLookup = () => {
     return map;
 };
 
+const isEmpLocked = (emp) => {
+    if (!emp) return false;
+    if (emp.isLocked || emp.is_locked) return true;
+    const lu = Number(emp.lockedUntil ?? emp.locked_until ?? 0);
+    return Number.isFinite(lu) && lu > (Date.now() / 1000);
+};
+
+const ensureRbacMatrixLoaded = () => {
+    if (window._rbacMatrixLoaded || window._rbacMatrixFetching) return;
+    window._rbacMatrixFetching = true;
+    const url = `${API_BASE}/api/business/rbac`;
+    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('GET', url) : {};
+    if (!headers['Authorization']) {
+        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
+    fetch(url, { headers, cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(json => {
+            const cfg = json?.data && typeof json.data === 'object' ? json.data : null;
+            if (cfg && Object.keys(cfg).length > 0) {
+                window.rbacMatrix = cfg;
+                if (window.currentTab === 'access' && window.renderTabContentDOM) window.renderTabContentDOM();
+            }
+            window._rbacMatrixLoaded = true;
+        })
+        .catch(() => {})
+        .finally(() => { window._rbacMatrixFetching = false; });
+};
+
+const getDefaultRbacMatrix = () => ({
+    'Top Management': { pos: true, reports: true, menu: true, expenses: true, settings: true },
+    'Branch Manager': { pos: true, reports: true, menu: true, expenses: true, settings: false },
+    'Accountant': { pos: false, reports: true, menu: false, expenses: true, settings: false },
+    'Cashier': { pos: true, reports: false, menu: false, expenses: false, settings: false },
+    'Kitchen Staff': { pos: false, reports: false, menu: false, expenses: false, settings: false }
+});
+
 export const renderAccessTab = () => {
     const db = getDB();
     const icons = getIcons();
     const rawEmployees = db.employees || [];
 
     ensureAccessSessionsTelemetry();
+    ensureRbacMatrixLoaded();
     const sessionLookup = buildEmployeeSessionLookup();
     const hasSessionData = Boolean(window._sessionsTelemetryCache?.data);
 
@@ -132,7 +171,7 @@ export const renderAccessTab = () => {
         : employees;
 
     const boundCount = employees.filter(e => e.allowedDeviceId || e.allowed_device_id).length;
-    const lockedCount = employees.filter(e => e.isLocked || e.is_locked).length;
+    const lockedCount = employees.filter(isEmpLocked).length;
     const activeCount = employees.length - lockedCount;
 
     // Matrix definitions
@@ -145,13 +184,9 @@ export const renderAccessTab = () => {
         { key: 'settings', label: 'Global Administration & Settings' }
     ];
 
-    const matrix = window.rbacMatrix || {
-        'Top Management': { pos: true, reports: true, menu: true, expenses: true, settings: true },
-        'Branch Manager': { pos: true, reports: true, menu: true, expenses: true, settings: false },
-        'Accountant': { pos: false, reports: true, menu: false, expenses: true, settings: false },
-        'Cashier': { pos: true, reports: false, menu: false, expenses: false, settings: false },
-        'Kitchen Staff': { pos: false, reports: false, menu: false, expenses: false, settings: false }
-    };
+    const matrix = (window.rbacMatrix && Object.keys(window.rbacMatrix).length > 0)
+        ? window.rbacMatrix
+        : getDefaultRbacMatrix();
 
     return `
         <div class="content-wrapper">
@@ -302,7 +337,7 @@ export const renderAccessTab = () => {
                                 const empId = emp.id || emp.empId || '';
                                 const safeEmpId = escapeHTML(empId);
                                 const safeEmpName = escapeHTML(emp.name || empId);
-                                const isLocked = Boolean(emp.isLocked || emp.is_locked);
+                                const isLocked = isEmpLocked(emp);
                                 const boundDeviceId = emp.allowedDeviceId || emp.allowed_device_id;
                                 const sessInfo = sessionLookup.get(String(empId).trim().toLowerCase());
                                 const isOnline = Boolean(sessInfo?.isOnline);
@@ -398,29 +433,30 @@ window.setAccessStaffSearch = (val) => {
 };
 
 window.updateMatrixCell = (role, modKey, val) => {
-    window.rbacMatrix = window.rbacMatrix || {};
+    if (!window.rbacMatrix || Object.keys(window.rbacMatrix).length === 0) {
+        window.rbacMatrix = JSON.parse(JSON.stringify(getDefaultRbacMatrix()));
+    }
     window.rbacMatrix[role] = window.rbacMatrix[role] || {};
     window.rbacMatrix[role][modKey] = val;
 };
 
 window.saveRbacMatrix = async () => {
     showLoading('Saving permissions matrix...');
-    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
+    const payload = JSON.stringify({ config: window.rbacMatrix || getDefaultRbacMatrix() });
+    const url = `${API_BASE}/api/business/rbac`;
+    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('POST', url, payload) : { 'Content-Type': 'application/json' };
+    if (!headers['Authorization']) {
+        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
 
     try {
-        const res = await fetch('/api/business/rbac', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ config: window.rbacMatrix })
-        });
-        const data = await res.json();
+        const res = await fetch(url, { method: 'POST', headers, body: payload });
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.status === 'success') {
-            showSuccessOverlay('Access permissions matrix saved successfully');
+            showSuccessOverlay('Access permissions matrix saved & active');
         } else {
-            showToast(data.detail || 'Failed to save permissions matrix', 'error');
+            showToast(data.detail || data.message || `Failed to save permissions matrix (HTTP ${res.status})`, 'error');
         }
     } catch (e) {
         showToast('Communication error during save', 'error');
@@ -438,22 +474,25 @@ window.deleteStaffUser = async (empId, empName) => {
     try {
         const db = getDB();
         const emp = (db.employees || []).find(e => (e.id === empId || e.empId === empId));
-        const unitId = emp ? (emp.assignedUnitId || emp.assigned_unit_id || 'unit-1') : 'unit-1';
+        const unitId = emp ? (emp.unit_id || emp.unitId || emp.assignedUnitId || emp.assigned_unit_id || 'unit-1') : 'unit-1';
 
-        try {
-            await SecureAPIConnector.delete('employees', empId, unitId);
-        } catch (apiErr) {
-            console.warn('API delete warning:', apiErr);
+        const res = await SecureAPIConnector.delete('employees', empId, unitId);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast(body?.detail || body?.message || `Delete failed (HTTP ${res.status})`, 'error');
+            return;
         }
 
         db.employees = (db.employees || []).filter(e => (e.id !== empId && e.empId !== empId));
-        await saveDB(db);
+        if (typeof window.syncLastStateKey === 'function') {
+            window.syncLastStateKey('employees', db.employees);
+        }
+        window._sessionsTelemetryCache = null;
 
-        logAudit('ADMIN', unitId, 'EMPLOYEE_DELETE', `Deleted staff account ${empName} (${empId})`);
-        showSuccessOverlay(`Staff member "${empName || empId}" deleted successfully`);
+        showSuccessOverlay(`Staff member "${empName || empId}" deleted from database`);
     } catch (e) {
         console.error('Delete employee error:', e);
-        showToast('Failed to delete staff account', 'error');
+        showToast(e?.message || 'Failed to delete staff account', 'error');
     } finally {
         hideLoading();
         if (window.renderTabContentDOM) window.renderTabContentDOM();
@@ -463,29 +502,28 @@ window.deleteStaffUser = async (empId, empName) => {
 window.resetStaffDevice = async (empId) => {
     if (!confirm(`Unbind hardware device for employee "${empId}"? They will be able to bind a new terminal on next login.`)) return;
     showLoading('Resetting device binding...');
-    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
+    const url = `${API_BASE}/api/business/employee/device-reset`;
+    const bodyStr = JSON.stringify({ employee_id: empId });
+    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('POST', url, bodyStr) : { 'Content-Type': 'application/json' };
+    if (!headers['Authorization']) {
+        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
 
     try {
-        const res = await fetch('/api/business/employee/device-reset', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ employee_id: empId })
-        });
-        const data = await res.json();
+        const res = await fetch(url, { method: 'POST', headers, body: bodyStr });
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.status === 'success') {
             showToast('Device binding reset successfully', 'success');
             const db = getDB();
             if (db.employees) {
                 const emp = db.employees.find(e => (e.id === empId || e.empId === empId));
                 if (emp) { emp.allowedDeviceId = null; emp.allowed_device_id = null; }
+                if (typeof window.syncLastStateKey === 'function') window.syncLastStateKey('employees', db.employees);
             }
-            await saveDB(db);
             if (window.renderTabContentDOM) window.renderTabContentDOM();
         } else {
-            showToast(data.detail || 'Failed to reset device', 'error');
+            showToast(data.detail || data.message || `Failed to reset device (HTTP ${res.status})`, 'error');
         }
     } catch (e) {
         showToast('Communication error', 'error');
@@ -499,29 +537,35 @@ window.toggleStaffLock = async (empId, newLockStatus) => {
     if (!confirm(`Are you sure you want to ${actionLabel} account "${empId}"?`)) return;
 
     showLoading(`${newLockStatus ? 'Locking' : 'Unlocking'} user account...`);
-    const token = localStorage.getItem('sri_nathi_token') || localStorage.getItem('sri_nathi_jwt_token');
+    const url = `${API_BASE}/api/business/employee/lock-toggle`;
+    const bodyStr = JSON.stringify({ employee_id: empId, lock: Boolean(newLockStatus) });
+    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('POST', url, bodyStr) : { 'Content-Type': 'application/json' };
+    if (!headers['Authorization']) {
+        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
 
     try {
-        const res = await fetch('/api/business/employee/lock-toggle', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ employee_id: empId, lock: Boolean(newLockStatus) })
-        });
-        const data = await res.json();
+        const res = await fetch(url, { method: 'POST', headers, body: bodyStr });
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.status === 'success') {
             showToast(`User account ${newLockStatus ? 'locked' : 'unlocked'} successfully`, 'success');
             const db = getDB();
             if (db.employees) {
                 const emp = db.employees.find(e => (e.id === empId || e.empId === empId));
-                if (emp) { emp.isLocked = newLockStatus; emp.is_locked = newLockStatus; }
+                if (emp) {
+                    const nextLockedUntil = newLockStatus ? Math.floor(Date.now() / 1000) + 86400 * 365 : 0;
+                    emp.lockedUntil = nextLockedUntil;
+                    emp.locked_until = nextLockedUntil;
+                    emp.isLocked = Boolean(newLockStatus);
+                    emp.is_locked = Boolean(newLockStatus);
+                }
+                if (typeof window.syncLastStateKey === 'function') window.syncLastStateKey('employees', db.employees);
             }
-            await saveDB(db);
+            window._sessionsTelemetryCache = null;
             if (window.renderTabContentDOM) window.renderTabContentDOM();
         } else {
-            showToast(data.detail || 'Failed to update account status', 'error');
+            showToast(data.detail || data.message || `Failed to update account status (HTTP ${res.status})`, 'error');
         }
     } catch (e) {
         showToast('Communication error', 'error');
@@ -596,7 +640,7 @@ window.openAddStaffModal = () => {
                     </div>
                     <div class="form-group">
                         <label class="form-label">Login Password / PIN *</label>
-                        <input type="password" id="staff-modal-pass" class="form-input" value="1234" placeholder="••••">
+                        <input type="password" id="staff-modal-pass" class="form-input" value="" placeholder="Enter initial password">
                     </div>
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px;">
@@ -670,10 +714,13 @@ window.saveNewStaff = async () => {
         db.employees.push(localEmp);
         window._sessionsTelemetryCache = null;
 
+        if (typeof window.syncLastStateKey === 'function') {
+            window.syncLastStateKey('employees', db.employees);
+        }
         window.closeModal();
         showSuccessOverlay(`Staff member "${name}" (${empId}) saved to database`);
-        if (typeof window.syncDataFromServer === 'function') {
-            window.syncDataFromServer().catch(() => {});
+        if (typeof window.fetchDatabaseState === 'function') {
+            window.fetchDatabaseState().catch(() => {});
         }
     } catch (e) {
         showToast(e?.message || 'Failed to save staff member', 'error');

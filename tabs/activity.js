@@ -394,13 +394,26 @@ window.refreshActivityTrail = async () => {
 
     try {
         const res = SecureAPIConnector && typeof SecureAPIConnector.fetch === 'function'
-            ? await SecureAPIConnector.fetch('/api/business/tables/audit_logs?limit=200')
-            : await fetch('/api/business/tables/audit_logs?limit=200');
+            ? await SecureAPIConnector.fetch('/api/business/tables/audit_logs?page_size=200')
+            : await fetch('/api/business/tables/audit_logs?page_size=200');
         if (res && res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data?.rows)) {
-                state.remoteLogs = data.rows;
-                showToast(`Synced ${data.rows.length} audit records from server`, 'success');
+            const payload = await res.json();
+            const rows = Array.isArray(payload?.data?.rows)
+                ? payload.data.rows
+                : (Array.isArray(payload?.rows) ? payload.rows : null);
+            if (rows) {
+                state.remoteLogs = rows.map(r => ({
+                    ...r,
+                    table_name: r.table_name ?? r.tableName,
+                    record_id: r.record_id ?? r.recordId,
+                    changed_by: r.changed_by ?? r.changedBy,
+                    changed_at: r.changed_at ?? r.changedAt,
+                    old_data: r.old_data ?? r.oldData,
+                    new_data: r.new_data ?? r.newData,
+                    module_requested: r.module_requested ?? r.moduleRequested,
+                    ip_address: r.ip_address ?? r.ipAddress,
+                }));
+                showToast(`Synced ${state.remoteLogs.length} audit records from server`, 'success');
             }
         } else {
             showToast('Using cached audit trail', 'info');

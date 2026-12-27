@@ -30,7 +30,7 @@ const ensureStudioPopoverListener = () => {
 };
 
 const isRowSoftDeleted = (row) =>
-    Boolean(row && (row.is_deleted === true || row.status === 'DELETED' || row.deleted_at));
+    Boolean(row && (row.isDeleted === true || row.is_deleted === true || row.status === 'DELETED' || row.deleted_at));
 
 export const renderDataStudioTab = () => {
     ensureStudioPopoverListener();
@@ -435,7 +435,7 @@ window.saveStudioDrawerRow = async (rowId) => {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify({ tableKey, rowId, data: parsed, unitId: 'unit-1' })
+            body: JSON.stringify({ tableKey, rowId, data: parsed })
         });
         const data = await res.json();
         if (res.ok && data.status === 'success') {
@@ -468,7 +468,7 @@ window.fetchStudioTable = async (tableKey = 'business_groups') => {
     const showDeleted = Boolean(window.studioShowDeleted);
 
     try {
-        const res = await fetch(`/api/business/tables/${encodeURIComponent(tableKey)}?limit=100&page_size=100&show_deleted=${showDeleted}`, {
+        const res = await fetch(`/api/business/tables/${encodeURIComponent(tableKey)}?page_size=100&show_deleted=${showDeleted}`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         const result = await res.json();
@@ -558,7 +558,7 @@ window.saveStudioRow = async (rowId) => {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify({ tableKey, rowId, data: parsed, unitId: 'unit-1' })
+            body: JSON.stringify({ tableKey, rowId, data: parsed })
         });
         const data = await res.json();
         if (res.ok && data.status === 'success') {

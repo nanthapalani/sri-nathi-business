@@ -19,14 +19,14 @@ import { initSyncUI } from './sync_ui.js?v=1';
 // Module Tab Imports
 import { renderOverviewTab } from './tabs/overview.js?v=37';
 import { renderBranchesTab } from './tabs/branches.js?v=34';
-import { renderDataStudioTab } from './tabs/data_studio.js?v=33';
-import { renderAccessTab } from './tabs/access.js?v=35';
-import { renderSessionsTab } from './tabs/sessions.js?v=34';
+import { renderDataStudioTab } from './tabs/data_studio.js?v=34';
+import { renderAccessTab } from './tabs/access.js?v=36';
+import { renderSessionsTab } from './tabs/sessions.js?v=35';
 import { renderIntegrationsTab } from './tabs/integrations.js?v=38';
 import { renderBrandingTab } from './tabs/branding.js?v=34';
-import { renderActivityTab } from './tabs/activity.js?v=33';
+import { renderActivityTab } from './tabs/activity.js?v=34';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=34';
-import { renderArchiveTab } from './tabs/archive.js?v=33';
+import { renderArchiveTab } from './tabs/archive.js?v=34';
 
 // ==========================================
 // GLOBAL SHELL & EXECUTIVE BENTO STATE
@@ -989,7 +989,7 @@ window.openCommandPalette = () => {
         { label: 'Add Business Location / Unit Code', category: 'Locations', action: "window.closeModal(); window.navigateTab('branches'); setTimeout(() => window.openBranchModal && window.openBranchModal('add'), 150);" },
         { label: 'Explore Entity Change History', category: 'Governance', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('entity_change_history'), 150);" },
         { label: 'Explore System Audit Logs', category: 'Governance', action: "window.closeModal(); window.navigateTab('data_studio'); setTimeout(() => window.selectStudioTable && window.selectStudioTable('audit_logs'), 150);" },
-        { label: 'Test Payment Terminal Gateway', category: 'Services', action: "window.closeModal(); window.navigateTab('integrations'); setTimeout(() => window.testIntegrationPing && window.testIntegrationPing('pine-labs'), 150);" },
+        { label: 'Test Connected Services', category: 'Services', action: "window.closeModal(); window.navigateTab('integrations'); setTimeout(() => window.testAllServicesSweep && window.testAllServicesSweep(), 150);" },
         { label: 'Generate Verified Archive Snapshot', category: 'Reliability', action: "window.closeModal(); window.navigateTab('infrastructure'); setTimeout(() => window.triggerLiveBackup && window.triggerLiveBackup(), 150);" },
 
         // Preferences

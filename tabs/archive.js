@@ -32,12 +32,10 @@ export const renderArchiveTab = () => {
                 <div class="filter-bar-left">
                     <label for="archive-module-select" style="font-weight: 600; font-size: 13px; color: var(--text-secondary);">Select Module:</label>
                     <select id="archive-module-select" class="form-select" onchange="window.loadArchiveData()" style="width: auto; min-width: 240px; padding: 7px 12px; font-size: 13px;">
-                        <option value="items">Menu Items &amp; Products</option>
-                        <option value="infrastructure">Infrastructure &amp; Devices</option>
                         <option value="employees">Employees &amp; Staff</option>
                         <option value="business_groups">Business Groups</option>
-                        <option value="branches">Branches &amp; Units</option>
-                        <option value="categories">Categories</option>
+                        <option value="branches">Locations &amp; Units</option>
+                        <option value="items">Menu Items &amp; Products</option>
                     </select>
                 </div>
                 <div class="filter-bar-right">
@@ -83,7 +81,8 @@ window.loadArchiveData = async () => {
     if (countBadge) countBadge.textContent = 'Loading...';
 
     try {
-        const data = await SecureAPIConnector.fetchArchivedData(key, 'unit-1');
+        const activeScope = (window.activeGlobalScope && window.activeGlobalScope !== 'ALL') ? window.activeGlobalScope : 'ALL';
+        const data = await SecureAPIConnector.fetchArchivedData(key, activeScope);
         const records = Array.isArray(data) ? data : [];
         if (countBadge) countBadge.textContent = `${records.length} Archived Record${records.length === 1 ? '' : 's'}`;
 
