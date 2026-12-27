@@ -198,89 +198,73 @@ const SERVICE_META = {
             { key: 'api_key', label: 'API Technician Key', placeholder: '' }
         ]
     },
-    biometric_matrix: {
-        short: 'Matrix COSEC',
+    biometric_clocks: {
+        short: 'Punch Clocks',
         categoryLabel: 'Biometric Clocks',
         accent: '#10b981',
         desc: '',
-        fields: [
-            { key: 'base_url', label: 'COSEC API Base URL', type: 'text', placeholder: '', mono: true },
-            { key: 'username', label: 'API Username', type: 'text', placeholder: '' },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        vendorGroups: [
+            {
+                prefix: 'matrix', label: 'Matrix COSEC',
+                fields: [
+                    { key: 'matrix_base_url', label: 'COSEC API Base URL', type: 'text', mono: true },
+                    { key: 'matrix_username', label: 'API Username', type: 'text' },
+                ],
+                secret: { key: 'matrix_api_key', label: 'API Key / Password' },
+            },
+            {
+                prefix: 'timewatch', label: 'TimeWatch',
+                fields: [
+                    { key: 'timewatch_base_url', label: 'TimeWatch API Base URL', type: 'text', mono: true },
+                    { key: 'timewatch_merchant_key', label: 'Merchant Key / Client ID', type: 'text', mono: true },
+                ],
+                secret: { key: 'timewatch_api_key', label: 'TimeWatch API Key' },
+            },
+            {
+                prefix: 'essl', label: 'eSSL / ZKTeco',
+                fields: [
+                    { key: 'essl_base_url', label: 'BioTime / eTimeTrackLite URL', type: 'text', mono: true },
+                    { key: 'essl_adms', label: 'ADMS /iclock/cdata push enabled', type: 'checkbox' },
+                ],
+                secret: { key: 'essl_api_key', label: 'API Token / Key' },
+            },
+            {
+                prefix: 'hikvision', label: 'Hikvision MinMoe',
+                fields: [
+                    { key: 'hikvision_base_url', label: 'ISAPI / HikCentral URL', type: 'text', mono: true },
+                    { key: 'hikvision_username', label: 'Username', type: 'text' },
+                ],
+                secret: { key: 'hikvision_api_key', label: 'Password / Token' },
+            },
+            {
+                prefix: 'realtime', label: 'Realtime Biometrics',
+                fields: [
+                    { key: 'realtime_base_url', label: 'Realtime API Base URL', type: 'text', mono: true },
+                    { key: 'realtime_adms', label: 'ADMS push enabled', type: 'checkbox' },
+                ],
+                secret: { key: 'realtime_api_key', label: 'API Token' },
+            },
+            {
+                prefix: 'biomax', label: 'BioMax',
+                fields: [
+                    { key: 'biomax_base_url', label: 'BioMax API Base URL', type: 'text', mono: true },
+                    { key: 'biomax_adms', label: 'ADMS push enabled', type: 'checkbox' },
+                ],
+                secret: { key: 'biomax_api_key', label: 'API Token' },
+            },
+            {
+                prefix: 'generic', label: 'Generic ADMS / Custom REST',
+                fields: [
+                    { key: 'generic_base_url', label: 'API Base URL', type: 'text', mono: true },
+                    { key: 'generic_auth_header', label: 'Auth Header Name', type: 'text', mono: true },
+                ],
+                secret: { key: 'generic_api_key', label: 'API Key / Bearer Token' },
+            },
         ],
-        secretFields: [{ key: 'api_key', label: 'API Key / Password', placeholder: '' }]
-    },
-    biometric_timewatch: {
-        short: 'TimeWatch',
-        categoryLabel: 'Biometric Clocks',
-        accent: '#f59e0b',
-        desc: '',
         fields: [
-            { key: 'base_url', label: 'TimeWatch API Base URL', type: 'text', placeholder: '', mono: true },
-            { key: 'merchant_key', label: 'Merchant Key / Client ID', type: 'text', placeholder: '', mono: true },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' },
         ],
-        secretFields: [{ key: 'api_key', label: 'TimeWatch API Key', placeholder: '' }]
-    },
-    biometric_essl: {
-        short: 'eSSL / ZKTeco',
-        categoryLabel: 'Biometric Clocks',
-        accent: '#06b6d4',
-        desc: '',
-        fields: [
-            { key: 'base_url', label: 'BioTime / eTimeTrackLite URL', type: 'text', placeholder: '', mono: true },
-            { key: 'adms_enabled', label: 'Enable ADMS /iclock/cdata push', type: 'checkbox' },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
-        ],
-        secretFields: [{ key: 'api_key', label: 'API Token / Key', placeholder: '' }]
-    },
-    biometric_hikvision: {
-        short: 'Hikvision MinMoe',
-        categoryLabel: 'Biometric Clocks',
-        accent: '#ef4444',
-        desc: '',
-        fields: [
-            { key: 'base_url', label: 'ISAPI / HikCentral Base URL', type: 'text', placeholder: '', mono: true },
-            { key: 'username', label: 'Username', type: 'text', placeholder: '' },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
-        ],
-        secretFields: [{ key: 'api_key', label: 'API Password / Token', placeholder: '' }]
-    },
-    biometric_realtime: {
-        short: 'Realtime Biometrics',
-        categoryLabel: 'Biometric Clocks',
-        accent: '#8b5cf6',
-        desc: '',
-        fields: [
-            { key: 'base_url', label: 'Realtime API Base URL', type: 'text', placeholder: '', mono: true },
-            { key: 'adms_enabled', label: 'Enable ADMS push listener', type: 'checkbox' },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
-        ],
-        secretFields: [{ key: 'api_key', label: 'API Token', placeholder: '' }]
-    },
-    biometric_biomax: {
-        short: 'BioMax',
-        categoryLabel: 'Biometric Clocks',
-        accent: '#ec4899',
-        desc: '',
-        fields: [
-            { key: 'base_url', label: 'BioMax API Base URL', type: 'text', placeholder: '', mono: true },
-            { key: 'adms_enabled', label: 'Enable ADMS push listener', type: 'checkbox' },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
-        ],
-        secretFields: [{ key: 'api_key', label: 'API Token', placeholder: '' }]
-    },
-    biometric_generic: {
-        short: 'Generic Clock API',
-        categoryLabel: 'Biometric Clocks',
-        accent: '#64748b',
-        desc: '',
-        fields: [
-            { key: 'base_url', label: 'API Base URL', type: 'text', placeholder: '', mono: true },
-            { key: 'auth_header', label: 'Auth Header Name', type: 'text', placeholder: 'X-API-Key', mono: true },
-            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
-        ],
-        secretFields: [{ key: 'api_key', label: 'API Key / Bearer Token', placeholder: '' }]
+        secretFields: [],
     }
 };
 
@@ -331,10 +315,18 @@ const serviceSummaryLine = (svc) => {
         }
         case 'endpoint_central':
             return c.base_url ? String(c.base_url).replace(/^https?:\/\//, '') : 'https://127.0.0.1:8383';
+        case 'biometric_clocks': {
+            const on = [];
+            if (c.matrix_enabled) on.push('Matrix');
+            if (c.timewatch_enabled) on.push('TimeWatch');
+            if (c.essl_enabled) on.push('eSSL');
+            if (c.hikvision_enabled) on.push('Hikvision');
+            if (c.realtime_enabled) on.push('Realtime');
+            if (c.biomax_enabled) on.push('BioMax');
+            if (c.generic_enabled) on.push('Generic');
+            return on.length ? on.join(' · ') : 'No vendors enabled';
+        }
         default:
-            if (String(svc.service_key || '').startsWith('biometric_')) {
-                return c.base_url ? String(c.base_url).replace(/^https?:\/\//, '') : (c.adms_enabled ? 'ADMS /iclock/cdata' : 'API URL not set');
-            }
             return '-';
     }
 };
@@ -965,6 +957,39 @@ window.openServiceConfigDrawer = (serviceKey) => {
         `;
     }).join('');
 
+    const vendorGroupsHTML = Array.isArray(meta.vendorGroups) ? meta.vendorGroups.map(vg => {
+        const enabledKey = `${vg.prefix}_enabled`;
+        const isOn = Boolean(cfg[enabledKey]);
+        const sState = secrets[vg.secret.key] || { configured: false, masked: '' };
+        return `
+            <div style="border:1px solid ${isOn ? 'rgba(34,197,94,0.32)' : 'var(--border)'}; border-radius:8px; margin-bottom:10px; overflow:hidden; background:var(--bg-surface);">
+                <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; background:var(--bg-surface-secondary);">
+                    <strong style="font-size:12.5px; color:var(--text-primary);">${escapeHTML(vg.label)}</strong>
+                    <label class="int-switch" style="transform:scale(0.88);">
+                        <input type="checkbox" id="drawer-cfg-${enabledKey}" ${isOn ? 'checked' : ''} onchange="const b=document.getElementById('drawer-vg-${vg.prefix}'); if(b) b.style.display=this.checked?'block':'none';">
+                        <span class="int-switch-slider"></span>
+                    </label>
+                </div>
+                <div id="drawer-vg-${vg.prefix}" style="display:${isOn ? 'block' : 'none'}; padding:12px; border-top:1px solid var(--border);">
+                    ${vg.fields.map(f => f.type === 'checkbox'
+                        ? `<label class="int-check-row" style="margin-bottom:8px;"><input type="checkbox" id="drawer-cfg-${f.key}" ${cfg[f.key] ? 'checked' : ''}><span>${escapeHTML(f.label)}</span></label>`
+                        : `<div class="form-group" style="margin-bottom:8px;"><label class="form-label">${escapeHTML(f.label)}</label><input type="${f.type}" id="drawer-cfg-${f.key}" class="form-input ${f.mono ? 'code-mono' : ''}" value="${escapeHTML(cfg[f.key] ?? '')}"></div>`
+                    ).join('')}
+                    <div class="form-group" style="margin-bottom:0;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <label class="form-label" style="margin:0;">${escapeHTML(vg.secret.label)}</label>
+                            ${sState.configured ? `<span class="int-vault-chip ok">Stored ${escapeHTML(sState.masked)}</span>` : `<span class="int-vault-chip">Not set</span>`}
+                        </div>
+                        <div style="display:flex; gap:6px; margin-top:4px;">
+                            <input type="password" id="drawer-sec-${vg.secret.key}" class="form-input code-mono" placeholder="${sState.configured ? 'Leave blank to keep stored secret' : ''}" autocomplete="new-password">
+                            ${sState.configured ? `<button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger);" onclick="window.clearServiceSecret('${serviceKey}', '${vg.secret.key}')">Clear</button>` : ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('') : '';
+
     const secretsHTML = meta.secretFields.map(sf => {
         const sState = secrets[sf.key] || { configured: false, masked: '' };
         return `
@@ -1017,10 +1042,17 @@ window.openServiceConfigDrawer = (serviceKey) => {
                 </label>
                 ${fieldsHTML}
             </div>
-            <div class="int-drawer-section">
-                <div class="int-drawer-section-title">Encrypted Secrets (MultiFernet)</div>
-                ${secretsHTML}
-            </div>
+            ${vendorGroupsHTML ? `
+                <div class="int-drawer-section">
+                    <div class="int-drawer-section-title">Biometric Vendors (Toggle to Configure)</div>
+                    ${vendorGroupsHTML}
+                </div>
+            ` : `
+                <div class="int-drawer-section">
+                    <div class="int-drawer-section-title">Encrypted Secrets (MultiFernet)</div>
+                    ${secretsHTML}
+                </div>
+            `}
             ${rzpExtraHTML}
         `,
         `
@@ -1047,6 +1079,19 @@ window.saveServiceConfigDrawer = async (serviceKey) => {
         const el = document.getElementById(`drawer-sec-${sf.key}`);
         if (el && el.value.trim()) secrets[sf.key] = el.value.trim();
     });
+    if (Array.isArray(meta.vendorGroups)) {
+        meta.vendorGroups.forEach(vg => {
+            const tog = document.getElementById(`drawer-cfg-${vg.prefix}_enabled`);
+            if (tog) config[`${vg.prefix}_enabled`] = Boolean(tog.checked);
+            vg.fields.forEach(f => {
+                const el = document.getElementById(`drawer-cfg-${f.key}`);
+                if (!el) return;
+                config[f.key] = f.type === 'checkbox' ? Boolean(el.checked) : el.value.trim();
+            });
+            const sel = document.getElementById(`drawer-sec-${vg.secret.key}`);
+            if (sel && sel.value.trim()) secrets[vg.secret.key] = sel.value.trim();
+        });
+    }
 
     showLoading(`Saving ${meta.short}...`);
     try {
