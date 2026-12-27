@@ -196,7 +196,14 @@ export const renderBranchesTab = () => {
     const localGroupFilter = window.branchesGroupFilter || 'ALL';
     const activeGroupFilter = localGroupFilter !== 'ALL' ? localGroupFilter : globalOrgScope;
     const locationSearch = (window.branchesLocationSearch || '').trim().toLowerCase();
-    const viewMode = window.branchesViewMode === 'table' ? 'table' : 'card';
+    const storedLocView = (() => {
+        try { return localStorage.getItem('sri_nathi_locations_view_mode'); } catch (_) { return null; }
+    })();
+    const storedGrpView = (() => {
+        try { return localStorage.getItem('sri_nathi_groups_view_mode'); } catch (_) { return null; }
+    })();
+    const viewMode = (window.branchesViewMode || storedLocView || 'table') === 'card' ? 'card' : 'table';
+    const groupsViewMode = (window.groupsViewMode || storedGrpView || 'list') === 'grid' ? 'grid' : 'list';
 
     const units = allUnits.filter(u => {
         if (activeGroupFilter !== 'ALL' && !unitMatchesGroup(u, activeGroupFilter)) return false;
@@ -383,18 +390,102 @@ export const renderBranchesTab = () => {
                             ${escapeHTML(g.code || g.id)}
                         </button>
                     `).join('')}
+                    <div class="view-mode-toggle" role="group" aria-label="Business Groups View Toggle">
+                        <button type="button" class="view-mode-btn ${groupsViewMode === 'grid' ? 'active' : ''}" onclick="window.setGroupsViewMode('grid')">
+                            ${icons.overview} Grid
+                        </button>
+                        <button type="button" class="view-mode-btn ${groupsViewMode === 'list' ? 'active' : ''}" onclick="window.setGroupsViewMode('list')">
+                            ${icons.columns} List
+                        </button>
+                    </div>
                     <button type="button" class="btn btn-sm btn-primary" onclick="window.openGroupModal('add')">
                         ${icons.plus} Add Business Group
                     </button>
                 </div>
             </div>
 
-            <div class="groups-directory-grid">
-                ${groups.length === 0 ? `
-                    <div style="grid-column: 1 / -1;">
-                        ${renderEmptyState('No Business Groups configured', 'Create your first Business Group such as Nantha Ventures (MGMT) or Nathi Hospitality.', `<button type="button" class="btn btn-sm btn-primary" onclick="window.openGroupModal('add')">${icons.plus} Add Business Group</button>`)}
+            ${groups.length === 0 ? `
+                <div style="margin-bottom: 20px;">
+                    ${renderEmptyState('No Business Groups configured', 'Create your first Business Group such as Nantha Ventures (MGMT) or Nathi Hospitality.', `<button type="button" class="btn btn-sm btn-primary" onclick="window.openGroupModal('add')">${icons.plus} Add Business Group</button>`)}
+                </div>
+            ` : groupsViewMode === 'list' ? `
+                <div class="bento-card" style="margin-bottom: 24px;">
+                    <div style="overflow-x: auto;">
+                        <table class="corp-table">
+                            <thead>
+                                <tr>
+                                    <th>Code &amp; Business Group</th>
+                                    <th>Type</th>
+                                    <th>Legal Entity</th>
+                                    <th>Bill Prefix</th>
+                                    <th>Locations</th>
+                                    <th>GSTIN</th>
+                                    <th>Status</th>
+                                    <th style="text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${groups.map(group => {
+                                    const gId = String(group.id || '');
+                                    const safeGId = escapeHTML(gId);
+                                    const gCode = String(group.code || gId).toUpperCase();
+                                    const isMgmt = Boolean(group.is_management || gCode === 'MGMT');
+                                    const isActive = group.active !== false;
+                                    const isSelected = activeGroupFilter === gId || activeGroupFilter === gCode;
+                                    const locCount = getGroupLocationCount(group);
+                                    const style = getGroupColorStyles(group.color_token, isMgmt);
+                                    const pendingUpdate = group.pending_update || null;
+                                    return `
+                                        <tr style="${isSelected ? 'background: var(--accent-light);' : ''}">
+                                            <td>
+                                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                                    <span class="group-code-badge" style="background: ${style.bg}; color: ${style.fg}; border-color: ${style.border};">
+                                                        ${escapeHTML(gCode)}
+                                                    </span>
+                                                    <div>
+                                                        <div style="font-weight: 700; color: var(--text-primary);">${escapeHTML(group.name || gId)}</div>
+                                                        ${isMgmt ? '<span class="status-badge" style="font-size: 10px; padding: 1px 6px; margin-top: 2px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Corporate Holding</span>' : ''}
+                                                        ${pendingUpdate ? `<span class="wef-pending-badge" style="cursor: pointer; margin-left: 4px;" onclick="window.openEntityHistoryDrawer('BUSINESS_GROUP', '${safeGId}', '${escapeHTML(group.name || gId)}')" title="Click to inspect scheduled change">Pending WEF · ${escapeHTML(formatShortDate(pendingUpdate.wef_date))}</span>` : ''}
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(group.group_type || 'OPERATING')}</td>
+                                            <td style="font-size: 12.5px; color: var(--text-secondary);">${escapeHTML(group.legal_entity || group.name || '-')}</td>
+                                            <td><span class="code-mono" style="font-size: 12px; color: var(--text-primary);">${escapeHTML(group.default_bill_prefix || '-')}</span></td>
+                                            <td class="tabular-nums" style="font-weight: 600; color: var(--text-primary);">${locCount}</td>
+                                            <td><span class="code-mono" style="font-size: 12px; color: var(--text-secondary);">${escapeHTML(group.gstin || 'Per Location')}</span></td>
+                                            <td>
+                                                <span class="status-badge ${isActive ? 'badge-active' : 'badge-danger'}">
+                                                    ${isActive ? 'Active' : 'Inactive'}
+                                                </span>
+                                            </td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                <div style="display: inline-flex; align-items: center; gap: 5px;">
+                                                    <button type="button" class="btn btn-sm ${isSelected ? 'btn-gold' : 'btn-secondary'}" onclick="window.setBranchesGroupFilter('${isSelected ? 'ALL' : safeGId}')" title="Filter locations in this group">
+                                                        ${isSelected ? 'Filtered' : 'Filter'}
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openGroupModal('edit', '${safeGId}')">Edit</button>
+                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openEntityHistoryDrawer('BUSINESS_GROUP', '${safeGId}', '${escapeHTML(group.name || gId)}')">History</button>
+                                                    <button type="button" class="btn btn-sm btn-secondary" style="color: ${isActive ? 'var(--warning-text)' : 'var(--success-text)'};" onclick="window.toggleGroupStatus('${safeGId}', ${!isActive})">
+                                                        ${isActive ? 'Deactivate' : 'Activate'}
+                                                    </button>
+                                                    ${!isMgmt ? `
+                                                        <button type="button" class="btn btn-sm btn-secondary" style="color: var(--danger);" onclick="window.deleteBusinessGroup('${safeGId}')" title="Delete Business Group">
+                                                            ${icons.trash}
+                                                        </button>
+                                                    ` : ''}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
                     </div>
-                ` : groups.map(group => {
+                </div>
+            ` : `
+            <div class="groups-directory-grid">
+                ${groups.map(group => {
                     const gId = String(group.id || '');
                     const safeGId = escapeHTML(gId);
                     const gCode = String(group.code || gId).toUpperCase();
@@ -481,6 +572,7 @@ export const renderBranchesTab = () => {
                     `;
                 }).join('')}
             </div>
+            `}
 
             <!-- SECTION 2: LOCATIONS & UNIT CODES REGISTRY -->
             <div class="section-toolbar-header" style="margin-top: 8px;">
@@ -500,10 +592,10 @@ export const renderBranchesTab = () => {
                     </div>
                     <div class="view-mode-toggle" role="group" aria-label="Locations View Toggle">
                         <button type="button" class="view-mode-btn ${viewMode === 'card' ? 'active' : ''}" onclick="window.setBranchesViewMode('card')">
-                            ${icons.overview} Card View
+                            ${icons.overview} Grid
                         </button>
                         <button type="button" class="view-mode-btn ${viewMode === 'table' ? 'active' : ''}" onclick="window.setBranchesViewMode('table')">
-                            ${icons.columns} Table View
+                            ${icons.columns} List
                         </button>
                     </div>
                     <button type="button" class="btn btn-sm btn-primary" onclick="window.openBranchModal('add')">
@@ -880,8 +972,17 @@ window.setBranchesLocationSearch = (query) => {
     }, 10);
 };
 
+window.setGroupsViewMode = (mode) => {
+    const next = mode === 'grid' ? 'grid' : 'list';
+    window.groupsViewMode = next;
+    try { localStorage.setItem('sri_nathi_groups_view_mode', next); } catch (_) {}
+    if (window.renderTabContentDOM) window.renderTabContentDOM();
+};
+
 window.setBranchesViewMode = (mode) => {
-    window.branchesViewMode = mode === 'table' ? 'table' : 'card';
+    const next = (mode === 'table' || mode === 'list') ? 'table' : 'card';
+    window.branchesViewMode = next;
+    try { localStorage.setItem('sri_nathi_locations_view_mode', next); } catch (_) {}
     if (window.renderTabContentDOM) window.renderTabContentDOM();
 };
 
