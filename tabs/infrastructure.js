@@ -973,11 +973,13 @@ window._backendLogTimer = window._backendLogTimer || null;
 
 const classifyBackendLogLine = (entry) => {
     const txt = String(entry?.text || '');
-    const st = entry?.stream || 'stdout';
-    if (st === 'stderr' || /ERROR|CRITICAL|Traceback|Exception|FATAL|failed/i.test(txt)) return '#f87171';
-    if (/WARNING|WARN|Circuit|unavailable|401|403|404|500|502|503/i.test(txt)) return '#fbbf24';
-    if (/\b200 OK\b|\b201 Created\b|online and operational|READY|Application startup complete/i.test(txt)) return '#4ade80';
-    return '#d4d4d8';
+    const lvl = entry?.level;
+    if (lvl === 'error') return { color: '#f87171', tag: '[ERR] ' };
+    if (lvl === 'warn') return { color: '#fbbf24', tag: '[WARN] ' };
+    if (/\b(ERROR|CRITICAL|FATAL)\b|Traceback|Exception|\[DB ERROR\]|failed/i.test(txt)) return { color: '#f87171', tag: '[ERR] ' };
+    if (/\b(WARNING|WARN)\b|Circuit|unavailable|\b(401|403|404|500|502|503)\b/i.test(txt)) return { color: '#fbbf24', tag: '[WARN] ' };
+    if (/\b200 OK\b|\b201 Created\b|\[accepted\]|connection open|online and operational|READY|Application startup complete/i.test(txt)) return { color: '#4ade80', tag: '' };
+    return { color: '#d4d4d8', tag: '' };
 };
 
 const renderBackendLogLines = () => {
@@ -985,12 +987,12 @@ const renderBackendLogLines = () => {
     const q = String(window._backendLogSearch || '').trim().toLowerCase();
     const filtered = q ? entries.filter(e => String(e.text || '').toLowerCase().includes(q)) : entries;
     if (!filtered.length) {
-        return `<div style="color: #71717a; padding: 12px 0;">${q ? 'No log lines match your filter.' : 'Loading live backend console output...'}</div>`;
+        return `<div style="color: #71717a; padding: 12px 0;">${q ? 'No log lines match your filter.' : (window._backendLogStream === 'stderr' ? 'No errors recorded.' : 'Loading live backend console output...')}</div>`;
     }
     return filtered.map(e => {
-        const color = classifyBackendLogLine(e);
-        const tag = e.stream === 'stderr' ? '<span style="color:#f87171;margin-right:8px;">[ERR]</span>' : '';
-        return `<div style="color:${color}; white-space:pre-wrap; word-break:break-word; border-bottom:1px solid rgba(255,255,255,0.03); padding:1px 0;">${tag}${escapeHTML(e.text || '')}</div>`;
+        const meta = classifyBackendLogLine(e);
+        const tag = meta.tag ? `<span style="color:${meta.color};margin-right:6px;font-weight:600;">${meta.tag}</span>` : '';
+        return `<div style="color:${meta.color}; white-space:pre-wrap; word-break:break-word; border-bottom:1px solid rgba(255,255,255,0.03); padding:1px 0;">${tag}${escapeHTML(e.text || '')}</div>`;
     }).join('');
 };
 
