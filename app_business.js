@@ -22,11 +22,11 @@ import { renderBranchesTab } from './tabs/branches.js?v=40';
 import { renderDevicesTab } from './tabs/devices.js?v=1';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=35';
 import { renderAccessTab } from './tabs/access.js?v=43';
-import { renderSessionsTab } from './tabs/sessions.js?v=37';
+import { renderSessionsTab } from './tabs/sessions.js?v=38';
 import { renderIntegrationsTab } from './tabs/integrations.js?v=41';
 import { renderBrandingTab } from './tabs/branding.js?v=36';
 import { renderActivityTab } from './tabs/activity.js?v=35';
-import { renderInfrastructureTab } from './tabs/infrastructure.js?v=38';
+import { renderInfrastructureTab } from './tabs/infrastructure.js?v=39';
 import { renderArchiveTab } from './tabs/archive.js?v=35';
 
 // ==========================================

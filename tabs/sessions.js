@@ -1061,6 +1061,26 @@ window.revokeAllUserSessions = async (employeeId, empName, count = 0) => {
         const revoked = payload?.data?.revoked_count ?? payload?.revoked_count ?? 0;
         const kept = payload?.data?.kept_current ?? false;
         showToast(`Revoked ${revoked} session${revoked === 1 ? '' : 's'} for ${empName}${kept ? ' (kept your current session)' : ''}`, 'success');
+
+        // Offboarding tie-in: offer to lock any bound MDM device in Endpoint Central
+        try {
+            const devUrl = `${API_BASE}/api/business/devices?source=mdm`;
+            const devRes = await fetch(devUrl, { headers: getAuthHeaders('GET', devUrl), cache: 'no-store' });
+            if (devRes.ok) {
+                const devJson = await devRes.json().catch(() => ({}));
+                const allMdm = devJson?.data?.devices || [];
+                const bound = allMdm.filter(d => String(d.employee_id || '').toLowerCase() === String(employeeId).toLowerCase() && d.status !== 'retired');
+                if (bound.length > 0 && confirm(`Also lock ${bound.length} bound mobile device(s) for "${empName}" in Endpoint Central?\n\n${bound.map(b => b.device_name || b.id).join('\n')}`)) {
+                    for (const dev of bound) {
+                        const lockUrl = `${API_BASE}/api/business/devices/${encodeURIComponent(dev.id)}/action`;
+                        const lockBody = JSON.stringify({ action: 'lock', confirm: true, reason: `User sessions revoked for ${empName}` });
+                        await fetch(lockUrl, { method: 'POST', headers: getAuthHeaders('POST', lockUrl, lockBody), body: lockBody });
+                    }
+                    showToast(`Lock command sent to ${bound.length} device(s)`, 'success');
+                }
+            }
+        } catch (_) {}
+
         await fetchSessionsTelemetry(true);
     } catch (_) {
         showToast('Network error while revoking sessions', 'error');

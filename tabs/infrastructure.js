@@ -741,6 +741,20 @@ export const renderInfrastructureTab = () => {
                                 <span class="bar-list-label">Last Verified Backup</span>
                                 <span class="bar-list-val" style="font-size: 11.5px;">${posture?.last_backup ? escapeHTML(posture.last_backup) : '—'}</span>
                             </div>
+                            <div class="bar-list-row" style="cursor:pointer;" onclick="window.navigateTab && window.navigateTab('devices')">
+                                <span class="bar-list-label">Endpoint Central Alerts</span>
+                                <span class="bar-list-val" style="font-size: 11.5px; color: ${((posture?.md_offline || 0) + (posture?.md_low_battery || 0) + (posture?.md_patch_issues || 0)) > 0 ? 'var(--warning-text)' : (posture?.md_total ? 'var(--success-text)' : 'var(--text-muted)')};">
+                                    ${!posture?.md_total
+                                        ? 'No devices synced'
+                                        : ((((posture.md_offline || 0) + (posture.md_low_battery || 0) + (posture.md_patch_issues || 0)) === 0)
+                                            ? `${posture.md_total} Healthy`
+                                            : [
+                                                posture.md_offline ? `${posture.md_offline} offline` : '',
+                                                posture.md_low_battery ? `${posture.md_low_battery} low bat` : '',
+                                                posture.md_patch_issues ? `${posture.md_patch_issues} patch` : ''
+                                            ].filter(Boolean).join(' · '))}
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>
