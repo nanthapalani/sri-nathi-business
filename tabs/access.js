@@ -1,4 +1,4 @@
-import { getDB, saveDB, SecureAPIConnector, logAudit } from '/shared/db.js?v=16';
+import { getDB, SecureAPIConnector } from '/shared/db.js?v=16';
 import {
     API_BASE,
     getIcons,
@@ -11,562 +11,956 @@ import {
     escapeHTML
 } from '../utils.js';
 
-const accessSessionState = {
-    fetching: false,
-    lastAttemptAt: 0
+// ==========================================
+// MODULE STATE
+// ==========================================
+const aclState = {
+    loading: false,
+    loaded: false,
+    catalog: [],
+    actionLabels: { read: 'Read', write: 'Write', delete: 'Delete', approve: 'Approve', export: 'Export' },
+    totalToggleSlots: 0,
+    users: [],
+    presets: [],
+    viewMode: (() => { try { return localStorage.getItem('sri_nathi_acl_view') || 'list'; } catch (_) { return 'list'; } })(),
+    search: '',
+    hasPermissionFilter: '',
+    sortField: 'name',
+    sortDir: 'asc',
+    colFilters: {
+        group_name: new Set(),
+        unit_name: new Set(),
+        role: new Set(),
+        access_level: new Set(),
+        status: new Set(),
+        portal: new Set(),
+    },
+    openPopover: null,
+    selectedIds: new Set(),
+    matrixGroup: 'portals',
+    // Drawer state
+    drawerUserId: null,
+    drawerDraft: null, // { full_access, allowed_unit_ids, permissions, revoke_sessions }
+    drawerSearch: '',
+    drawerExpanded: new Set(['portals', 'console', 'sales', 'catering', 'inventory', 'finance', 'hrms', 'actions']),
+    drawerDirtyCount: 0,
 };
 
-const ensureAccessSessionsTelemetry = () => {
-    const cache = window._sessionsTelemetryCache;
-    const now = Date.now();
-    if (cache?.data && (now - Number(cache.fetchedAt || 0)) < 30000) {
-        return;
-    }
-    if (accessSessionState.fetching || (now - accessSessionState.lastAttemptAt) < 15000) {
-        return;
-    }
-    accessSessionState.fetching = true;
-    accessSessionState.lastAttemptAt = now;
-
-    const url = `${API_BASE}/api/business/sessions`;
-    const token =
-        (typeof window.SecureStorage !== 'undefined' && window.SecureStorage?.getItem
-            ? window.SecureStorage.getItem('sri_nathi_jwt_token')
-            : null) ||
-        localStorage.getItem('sri_nathi_jwt_token') ||
-        localStorage.getItem('sri_nathi_token') ||
-        sessionStorage.getItem('sri_nathi_jwt_token') ||
-        sessionStorage.getItem('sri_nathi_session_token') ||
-        '';
-    const headers = SecureAPIConnector?.getHeaders
-        ? SecureAPIConnector.getHeaders('GET', url)
-        : { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
-    if (!headers['Authorization'] && token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    fetch(url, { headers, cache: 'no-store' })
-        .then(async (res) => {
-            if (!res || !res.ok) return null;
-            const json = await res.json().catch(() => null);
-            if (!json) return null;
-            const data = (json.data && typeof json.data === 'object' && !Array.isArray(json.data)) ? json.data : json;
-            window._sessionsTelemetryCache = { data, fetchedAt: Date.now() };
-            if (window.currentTab === 'access' && window.renderTabContentDOM) {
-                window.renderTabContentDOM();
-            }
-            return data;
-        })
-        .catch(() => null)
-        .finally(() => {
-            accessSessionState.fetching = false;
-        });
+const PORTAL_SHORT = {
+    business_console: 'Console',
+    sales: 'Sales',
+    catering: 'Catering',
+    hrms: 'HRMS',
+    finance: 'Finance',
 };
 
-const buildEmployeeSessionLookup = () => {
-    const cacheData = window._sessionsTelemetryCache?.data;
-    const map = new Map();
-    if (!cacheData) return map;
+const apiHeaders = (method = 'GET', url = '', body = '') => {
+    const h = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders(method, url, body) : { 'Content-Type': 'application/json' };
+    if (!h['Authorization']) {
+        const token =
+            (typeof window.SecureStorage !== 'undefined' && window.SecureStorage?.getItem ? window.SecureStorage.getItem('sri_nathi_jwt_token') : null) ||
+            localStorage.getItem('sri_nathi_jwt_token') ||
+            localStorage.getItem('sri_nathi_token') ||
+            sessionStorage.getItem('sri_nathi_jwt_token') ||
+            '';
+        if (token) h['Authorization'] = `Bearer ${token}`;
+    }
+    return h;
+};
 
-    const directory = Array.isArray(cacheData.user_directory_logins) ? cacheData.user_directory_logins : [];
-    const active = Array.isArray(cacheData.active_sessions) ? cacheData.active_sessions : [];
+const apiReq = async (path, opts = {}) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    const url = `${API_BASE}${path}`;
+    const body = opts.body || '';
+    const res = await fetch(url, { ...opts, headers: { ...apiHeaders(method, url, body), ...(opts.headers || {}) }, cache: 'no-store' });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok && json.status !== 'error', status: res.status, json, data: json.data };
+};
 
-    directory.forEach((u) => {
-        const eid = String(u.employee_id || u.id || '').trim();
-        if (!eid) return;
-        map.set(eid.toLowerCase(), {
-            isOnline: Boolean(u.is_online || Number(u.active_session_count || 0) > 0),
-            activeCount: Number(u.active_session_count || 0),
-            lastLoginAt: u.last_login_at || null,
-            lastIp: u.last_login_ip || null,
-            lastLocation: u.last_login_location || null,
-            lastPortal: u.last_login_portal || null
-        });
+const statusLabelForUser = (u) => {
+    if (u.is_locked) return 'Locked';
+    if (u.is_online) return 'Online';
+    return 'Active';
+};
+
+const ensurePopoverCloser = () => {
+    if (window._aclPopoverBound) return;
+    window._aclPopoverBound = true;
+    document.addEventListener('click', (e) => {
+        if (!aclState.openPopover) return;
+        if (e.target.closest('.acl-filter-popover') || e.target.closest('.acl-th-filter-btn')) return;
+        aclState.openPopover = null;
+        rerender();
     });
-
-    active.forEach((s) => {
-        const eid = String(s.employee_id || '').trim();
-        if (!eid) return;
-        const key = eid.toLowerCase();
-        const prev = map.get(key) || { isOnline: false, activeCount: 0, lastLoginAt: null, lastIp: null, lastLocation: null, lastPortal: null };
-        map.set(key, {
-            isOnline: true,
-            activeCount: Math.max(1, prev.activeCount),
-            lastLoginAt: prev.lastLoginAt || s.logged_in_at || s.last_seen_at || null,
-            lastIp: prev.lastIp || s.ip_address || null,
-            lastLocation: prev.lastLocation || s.location_label || null,
-            lastPortal: prev.lastPortal || s.target_portal || null
-        });
-    });
-
-    return map;
 };
 
-const isEmpLocked = (emp) => {
-    if (!emp) return false;
-    if (emp.isLocked || emp.is_locked) return true;
-    const lu = Number(emp.lockedUntil ?? emp.locked_until ?? 0);
-    return Number.isFinite(lu) && lu > (Date.now() / 1000);
-};
-
-const ensureRbacMatrixLoaded = () => {
-    if (window._rbacMatrixLoaded || window._rbacMatrixFetching) return;
-    window._rbacMatrixFetching = true;
-    const url = `${API_BASE}/api/business/rbac`;
-    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('GET', url) : {};
-    if (!headers['Authorization']) {
-        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+const rerender = () => {
+    if (window.currentTab === 'access' && window.renderTabContentDOM) {
+        window.renderTabContentDOM();
     }
-    fetch(url, { headers, cache: 'no-store' })
-        .then(r => (r.ok ? r.json() : null))
-        .then(json => {
-            const cfg = json?.data && typeof json.data === 'object' ? json.data : null;
-            if (cfg && Object.keys(cfg).length > 0) {
-                window.rbacMatrix = cfg;
-                if (window.currentTab === 'access' && window.renderTabContentDOM) window.renderTabContentDOM();
-            }
-            window._rbacMatrixLoaded = true;
-        })
-        .catch(() => {})
-        .finally(() => { window._rbacMatrixFetching = false; });
 };
 
-const getDefaultRbacMatrix = () => ({
-    'Top Management': { pos: true, reports: true, menu: true, expenses: true, settings: true },
-    'Branch Manager': { pos: true, reports: true, menu: true, expenses: true, settings: false },
-    'Accountant': { pos: false, reports: true, menu: false, expenses: true, settings: false },
-    'Cashier': { pos: true, reports: false, menu: false, expenses: false, settings: false },
-    'Kitchen Staff': { pos: false, reports: false, menu: false, expenses: false, settings: false }
-});
-
-export const renderAccessTab = () => {
-    const db = getDB();
-    const icons = getIcons();
-    const rawEmployees = db.employees || [];
-
-    ensureAccessSessionsTelemetry();
-    ensureRbacMatrixLoaded();
-    const sessionLookup = buildEmployeeSessionLookup();
-    const hasSessionData = Boolean(window._sessionsTelemetryCache?.data);
-
-    // Deduplicate employees by ID
-    const uniqueEmployeesMap = new Map();
-    rawEmployees.forEach(emp => {
-        const id = emp.id || emp.empId;
-        if (id && !uniqueEmployeesMap.has(id)) {
-            uniqueEmployeesMap.set(id, emp);
+export const loadPermissionsData = async (force = false) => {
+    if (aclState.loading && !force) return;
+    aclState.loading = true;
+    if (!aclState.loaded) rerender();
+    try {
+        const [catRes, usersRes, presetsRes] = await Promise.all([
+            apiReq('/api/business/permissions/catalog'),
+            apiReq('/api/business/permissions/users'),
+            apiReq('/api/business/permissions/presets'),
+        ]);
+        if (catRes.ok && catRes.data) {
+            aclState.catalog = catRes.data.groups || [];
+            aclState.actionLabels = catRes.data.action_labels || aclState.actionLabels;
+            aclState.totalToggleSlots = Number(catRes.data.total_toggle_slots || 0);
         }
+        if (usersRes.ok && usersRes.data) {
+            aclState.users = Array.isArray(usersRes.data.users) ? usersRes.data.users : [];
+            if (usersRes.data.total_toggle_slots) aclState.totalToggleSlots = Number(usersRes.data.total_toggle_slots);
+        } else if (!usersRes.ok) {
+            showToast(usersRes.json?.detail || 'Failed to load user permissions', 'error');
+        }
+        if (presetsRes.ok && presetsRes.data) {
+            aclState.presets = Array.isArray(presetsRes.data.presets) ? presetsRes.data.presets : [];
+        }
+        aclState.loaded = true;
+    } catch (e) {
+        showToast(e?.message || 'Failed to load permissions', 'error');
+    } finally {
+        aclState.loading = false;
+        rerender();
+    }
+};
+window.refreshPermissionsData = () => loadPermissionsData(true);
+
+const getFilteredUsers = () => {
+    const q = aclState.search.trim().toLowerCase();
+    const cf = aclState.colFilters;
+    const hp = aclState.hasPermissionFilter;
+
+    let list = aclState.users.filter(u => {
+        if (q) {
+            const hay = `${u.id} ${u.name} ${u.role} ${u.group_name} ${u.unit_name} ${u.email || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        if (cf.group_name.size && !cf.group_name.has(u.group_name)) return false;
+        if (cf.unit_name.size && !cf.unit_name.has(u.unit_name)) return false;
+        if (cf.role.size && !cf.role.has(u.role)) return false;
+        if (cf.access_level.size && !cf.access_level.has(u.access_level)) return false;
+        if (cf.status.size && !cf.status.has(statusLabelForUser(u))) return false;
+        if (cf.portal.size) {
+            const hasAny = Array.from(cf.portal).some(pk => (u.allowed_portals || []).includes(pk));
+            if (!hasAny) return false;
+        }
+        if (hp) {
+            const [rkey, act] = hp.split('|');
+            if (!u.permissions?.[rkey]?.[`can_${act || 'read'}`]) return false;
+        }
+        return true;
     });
-    const employees = Array.from(uniqueEmployeesMap.values());
 
-    const staffSearch = (window.accessStaffSearch || '').trim().toLowerCase();
-    const filteredEmployees = staffSearch
-        ? employees.filter(emp => {
-            const empId = String(emp.id || emp.empId || '').toLowerCase();
-            const name = String(emp.name || '').toLowerCase();
-            const role = String(emp.role || '').toLowerCase();
-            return empId.includes(staffSearch) || name.includes(staffSearch) || role.includes(staffSearch);
-        })
-        : employees;
+    const dir = aclState.sortDir === 'desc' ? -1 : 1;
+    list.sort((a, b) => {
+        const f = aclState.sortField;
+        if (f === 'enabled_count') return (Number(a.enabled_count) - Number(b.enabled_count)) * dir;
+        if (f === 'last_login_at') return ((a.last_login_at ? new Date(a.last_login_at).getTime() : 0) - (b.last_login_at ? new Date(b.last_login_at).getTime() : 0)) * dir;
+        return String(a[f] || '').localeCompare(String(b[f] || '')) * dir;
+    });
+    return list;
+};
 
-    const boundCount = employees.filter(e => e.allowedDeviceId || e.allowed_device_id).length;
-    const lockedCount = employees.filter(isEmpLocked).length;
-    const activeCount = employees.length - lockedCount;
+const getActiveFilterCount = () => {
+    let n = aclState.search.trim() ? 1 : 0;
+    if (aclState.hasPermissionFilter) n += 1;
+    Object.values(aclState.colFilters).forEach(s => { if (s.size) n += 1; });
+    return n;
+};
 
-    // Matrix definitions
-    const roles = ['Top Management', 'Branch Manager', 'Accountant', 'Cashier', 'Kitchen Staff'];
-    const modules = [
-        { key: 'pos', label: 'Point of Sale & Billing' },
-        { key: 'reports', label: 'Financial & Sales Analytics' },
-        { key: 'menu', label: 'Catalog & Price Editing' },
-        { key: 'expenses', label: 'Expense & Petty Cash Entry' },
-        { key: 'settings', label: 'Global Administration & Settings' }
-    ];
-
-    const matrix = (window.rbacMatrix && Object.keys(window.rbacMatrix).length > 0)
-        ? window.rbacMatrix
-        : getDefaultRbacMatrix();
+const renderFilterHeaderCell = (colKey, label, options, isSortable = false) => {
+    const active = aclState.colFilters[colKey]?.size > 0;
+    const isOpen = aclState.openPopover === colKey;
+    const counts = new Map();
+    options.forEach(opt => counts.set(opt, (counts.get(opt) || 0) + 1));
+    const uniqueOpts = Array.from(counts.keys()).sort((a, b) => String(a).localeCompare(String(b)));
+    const sortIcon = isSortable && aclState.sortField === colKey ? (aclState.sortDir === 'asc' ? ' ↑' : ' ↓') : '';
 
     return `
-        <div class="content-wrapper">
-            <div class="page-header-block">
-                <div class="page-title-text">
-                    <h1>User Roles &amp; Access Permissions</h1>
-                </div>
-                <div class="page-header-actions">
-                    <button type="button" class="btn btn-secondary" onclick="window.navigateTab('sessions')">
-                        ${icons.activity} Sessions &amp; Logins
-                    </button>
-                    <button type="button" class="btn btn-secondary" onclick="window.openAddStaffModal()">
-                        ${icons.plus} Add Staff Member
-                    </button>
-                    <button type="button" class="btn btn-primary" onclick="window.saveRbacMatrix()">
-                        ${icons.check} Save Permissions Matrix
-                    </button>
-                </div>
+        <th style="position: relative; white-space: nowrap;">
+            <div style="display: inline-flex; align-items: center; gap: 4px;">
+                ${isSortable
+                    ? `<button type="button" class="acl-sort-btn" onclick="window.toggleAclSort('${colKey}')">${escapeHTML(label)}${sortIcon}</button>`
+                    : `<span>${escapeHTML(label)}</span>`}
+                <button type="button"
+                        class="acl-th-filter-btn ${active ? 'active' : ''}"
+                        onclick="event.stopPropagation(); window.toggleAclColPopover('${colKey}')"
+                        title="Filter ${escapeHTML(label)}">
+                    ▾${active ? `<span>${aclState.colFilters[colKey].size}</span>` : ''}
+                </button>
             </div>
-
-            <!-- 4-Col Pembra Access KPI Stamp Strip -->
-            <div class="kpi-stamp-strip">
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon">${icons.users}</div>
-                    <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums">${employees.length}</div>
-                        <div class="kpi-stamp-label">Authorized Personnel</div>
-                    </div>
-                </div>
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon" style="background: var(--success-bg); color: var(--success); border-color: var(--success-border);">${icons.shield}</div>
-                    <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums" style="color: var(--success-text);">${activeCount}</div>
-                        <div class="kpi-stamp-label">Active Accounts</div>
-                    </div>
-                </div>
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon">${icons.lock}</div>
-                    <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums">${boundCount}</div>
-                        <div class="kpi-stamp-label">Bound Terminal Devices</div>
-                    </div>
-                </div>
-                <div class="kpi-stamp-card">
-                    <div class="kpi-stamp-icon" style="background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border);">${icons.access}</div>
-                    <div class="kpi-stamp-meta">
-                        <div class="kpi-stamp-val tabular-nums" style="color: ${lockedCount > 0 ? 'var(--danger-text)' : 'var(--text-primary)'};">${lockedCount}</div>
-                        <div class="kpi-stamp-label">Locked Credentials</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Visual Permissions Matrix Bento Card -->
-            <div class="bento-card" style="margin-bottom: 24px;">
-                <div class="bento-card-header">
-                    <div>
-                        <h3>Role-Based Access Control (RBAC) Matrix</h3>
-                    </div>
-                    <button type="button" class="btn btn-sm btn-primary" onclick="window.saveRbacMatrix()">
-                        ${icons.check} Save Matrix
-                    </button>
-                </div>
-                <div class="bento-card-body" style="padding: 0; overflow-x: auto;">
-                    <table class="corp-table">
-                        <thead>
-                            <tr>
-                                <th>Organizational Role</th>
-                                ${modules.map(m => `<th style="text-align: center;">${escapeHTML(m.label)}</th>`).join('')}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${roles.map(role => `
-                                <tr>
-                                    <td style="font-weight: 600; color: var(--text-primary);">${escapeHTML(role)}</td>
-                                    ${modules.map(m => {
-                                        const allowed = matrix[role] ? matrix[role][m.key] : false;
-                                        return `
-                                            <td style="text-align: center;">
-                                                <input type="checkbox" style="width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer;"
-                                                       ${allowed ? 'checked' : ''}
-                                                       ${role === 'Top Management' ? 'disabled' : ''}
-                                                       onchange="window.updateMatrixCell('${escapeHTML(role)}', '${escapeHTML(m.key)}', this.checked)">
-                                            </td>
-                                        `;
-                                    }).join('')}
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Staff Credentials & Terminal Binding Bento Card -->
-            <div class="bento-card">
-                <div class="bento-card-header" style="flex-wrap: wrap;">
-                    <div>
-                        <h3>Authorized Staff &amp; Terminal Device Bindings</h3>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                        <div style="position: relative; width: 220px;">
-                            <span style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); display: inline-flex; pointer-events: none;">${icons.search}</span>
-                            <input type="text" class="form-input" style="padding-left: 32px; padding-top: 6px; padding-bottom: 6px; font-size: 12.5px;" placeholder="Search staff or ID..." value="${escapeHTML(window.accessStaffSearch || '')}" oninput="window.setAccessStaffSearch(this.value)">
+            ${isOpen ? `
+                <div class="acl-filter-popover" onclick="event.stopPropagation()">
+                    <div class="acl-filter-pop-head">
+                        <span>${escapeHTML(label)}</span>
+                        <div style="display:flex; gap:6px;">
+                            <button type="button" onclick="window.aclSelectAllFilter('${colKey}', ${escapeHTML(JSON.stringify(uniqueOpts))})">All</button>
+                            <button type="button" onclick="window.aclClearFilter('${colKey}')">Clear</button>
                         </div>
-                        <span class="status-badge tabular-nums" style="background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border);">
-                            ${filteredEmployees.length} of ${employees.length} Accounts
-                        </span>
+                    </div>
+                    <div class="acl-filter-pop-list">
+                        ${uniqueOpts.length === 0 ? `<div style="padding:8px;color:var(--text-muted);font-size:11.5px;">No values</div>` : uniqueOpts.map(val => {
+                            const checked = aclState.colFilters[colKey].has(val);
+                            return `
+                                <label class="acl-filter-opt">
+                                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="window.toggleAclFilterValue('${colKey}', ${escapeHTML(JSON.stringify(val))}, this.checked)">
+                                    <span class="acl-filter-opt-lbl">${escapeHTML(PORTAL_SHORT[val] || val || '(Empty)')}</span>
+                                    <span class="acl-filter-opt-cnt tabular-nums">${counts.get(val)}</span>
+                                </label>
+                            `;
+                        }).join('')}
                     </div>
                 </div>
+            ` : ''}
+        </th>
+    `;
+};
 
-                <div class="bento-card-body" style="padding: 0; overflow-x: auto;">
-                    <table class="corp-table">
-                        <thead>
+const renderPermissionSelectOptions = (selectedVal = '') => {
+    return aclState.catalog.map(grp => `
+        <optgroup label="${escapeHTML(grp.label)}">
+            ${grp.items.map(it => it.actions.map(act => {
+                const v = `${it.key}|${act}`;
+                return `<option value="${escapeHTML(v)}" ${selectedVal === v ? 'selected' : ''}>${escapeHTML(it.label)} — ${escapeHTML(aclState.actionLabels[act] || act)}</option>`;
+            }).join('')).join('')}
+        </optgroup>
+    `).join('');
+};
+
+const renderUserTableView = (filtered, allUsers, icons) => {
+    const allChecked = filtered.length > 0 && filtered.every(u => aclState.selectedIds.has(u.id));
+    return `
+        <div class="bento-card">
+            <div style="overflow-x: auto;">
+                <table class="corp-table acl-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 34px; text-align: center;">
+                                <input type="checkbox" ${allChecked ? 'checked' : ''} onchange="window.toggleAclSelectAllVisible(this.checked)">
+                            </th>
+                            <th>
+                                <button type="button" class="acl-sort-btn" onclick="window.toggleAclSort('name')">
+                                    User${aclState.sortField === 'name' ? (aclState.sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+                                </button>
+                            </th>
+                            ${renderFilterHeaderCell('group_name', 'Business Group', allUsers.map(u => u.group_name))}
+                            ${renderFilterHeaderCell('unit_name', 'Location', allUsers.map(u => u.unit_name))}
+                            ${renderFilterHeaderCell('role', 'Designation', allUsers.map(u => u.role))}
+                            ${renderFilterHeaderCell('portal', 'Portals', allUsers.flatMap(u => u.allowed_portals || []))}
+                            ${renderFilterHeaderCell('access_level', 'Access', allUsers.map(u => u.access_level))}
+                            <th>
+                                <button type="button" class="acl-sort-btn" onclick="window.toggleAclSort('enabled_count')">
+                                    Toggles${aclState.sortField === 'enabled_count' ? (aclState.sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+                                </button>
+                            </th>
+                            ${renderFilterHeaderCell('status', 'Status', allUsers.map(statusLabelForUser))}
+                            <th style="text-align: right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${!aclState.loaded && aclState.loading ? `
+                            <tr><td colspan="10" style="padding: 32px; text-align: center; color: var(--text-muted);">Loading user permissions...</td></tr>
+                        ` : filtered.length === 0 ? `
                             <tr>
-                                <th style="width: 48px;"></th>
-                                <th>Employee ID</th>
-                                <th>Full Name</th>
-                                <th>Role</th>
-                                <th>Branch Location</th>
-                                <th>Session Status</th>
-                                <th>Last Logged In</th>
-                                <th>Last IP / Location</th>
-                                <th>Terminal Binding</th>
-                                <th>Account Status</th>
-                                <th style="text-align: right;">Actions</th>
+                                <td colspan="10" style="padding: 28px;">
+                                    ${renderEmptyState(
+                                        allUsers.length === 0 ? 'No users found' : 'No users match active filters',
+                                        allUsers.length === 0 ? 'Add a staff member to configure permissions.' : 'Clear filters to view all users.',
+                                        allUsers.length === 0
+                                            ? `<button type="button" class="btn btn-sm btn-primary" onclick="window.openAddStaffModal()">${icons.plus} Add Staff Member</button>`
+                                            : `<button type="button" class="btn btn-sm btn-secondary" onclick="window.clearAllAclFilters()">Clear Filters</button>`
+                                    )}
+                                </td>
                             </tr>
-                        </thead>
-                        <tbody>
-                            ${filteredEmployees.length === 0 ? `
+                        ` : filtered.map(u => {
+                            const safeId = escapeHTML(u.id);
+                            const safeName = escapeHTML(u.name);
+                            const stLbl = statusLabelForUser(u);
+                            const stCls = u.is_locked ? 'badge-danger' : (u.is_online ? 'badge-active' : 'badge-inactive');
+                            const accCls = u.access_level === 'FULL' ? 'badge-active' : (u.access_level === 'CUSTOM' ? 'badge-warning' : 'badge-inactive');
+                            const pct = u.total_count > 0 ? Math.round((u.enabled_count / u.total_count) * 100) : 0;
+                            return `
                                 <tr>
-                                    <td colspan="11" style="padding: 24px;">
-                                        ${renderEmptyState(
-                                            employees.length === 0 ? 'No staff accounts configured' : 'No staff match your search',
-                                            employees.length === 0
-                                                ? 'Register personnel accounts to issue POS credentials and bind hardware terminals.'
-                                                : 'Try clearing the staff search input.',
-                                            `<button type="button" class="btn btn-sm btn-primary" onclick="window.openAddStaffModal()">${icons.plus} Add Staff Member</button>`
-                                        )}
+                                    <td style="text-align: center;">
+                                        <input type="checkbox" ${aclState.selectedIds.has(u.id) ? 'checked' : ''} onchange="window.toggleAclSelectOne('${safeId}', this.checked)">
+                                    </td>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:9px;">
+                                            <div class="monogram-badge badge-purple" style="width:28px;height:28px;font-size:10px;flex-shrink:0;">
+                                                ${escapeHTML((u.name || u.id).slice(0, 2).toUpperCase())}
+                                            </div>
+                                            <div style="min-width:0;">
+                                                <div style="font-weight:600; color:var(--text-primary);">${safeName}</div>
+                                                <div class="code-mono" style="font-size:11px; color:var(--text-muted);">${safeId}</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td style="font-size:12px; color:var(--text-secondary);">${escapeHTML(u.group_name)}</td>
+                                    <td style="font-size:12px; color:var(--text-secondary);">${escapeHTML(u.unit_name)}</td>
+                                    <td><span class="status-badge" style="background:var(--bg-surface-secondary);color:var(--text-secondary);border:1px solid var(--border);">${escapeHTML(u.role)}</span></td>
+                                    <td>
+                                        <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                            ${(u.allowed_portals || []).length === 0
+                                                ? `<span style="color:var(--text-muted); font-size:11.5px;">None</span>`
+                                                : (u.allowed_portals || []).map(pk => `<span class="acl-portal-pill">${escapeHTML(PORTAL_SHORT[pk] || pk)}</span>`).join('')}
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="status-badge ${accCls}">${escapeHTML(u.access_level === 'FULL' ? 'Full Access' : (u.access_level === 'CUSTOM' ? 'Custom' : 'No Access'))}</span>
+                                    </td>
+                                    <td style="min-width:110px;">
+                                        <div style="display:flex; align-items:center; gap:7px;">
+                                            <span class="tabular-nums code-mono" style="font-size:11.5px; color:var(--text-primary);">${u.enabled_count}/${u.total_count}</span>
+                                            <div class="acl-mini-bar"><div style="width:${pct}%;"></div></div>
+                                        </div>
+                                    </td>
+                                    <td><span class="status-badge ${stCls}">${stLbl}</span></td>
+                                    <td style="text-align:right; white-space:nowrap;">
+                                        <div style="display:inline-flex; gap:5px; align-items:center;">
+                                            <button type="button" class="btn btn-sm btn-primary" onclick="window.openUserPermissionsDrawer('${safeId}')">Permissions</button>
+                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.resetStaffDevice('${safeId}')" title="Unbind device">Reset</button>
+                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.toggleStaffLock('${safeId}', ${!u.is_locked})">${u.is_locked ? 'Unlock' : 'Lock'}</button>
+                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionsFromAccess && window.openUserSessionsFromAccess('${safeId}')" title="Sessions">${icons.sessions || 'Log'}</button>
+                                            <button type="button" class="btn btn-sm btn-secondary" style="color:var(--danger);" onclick="window.deleteStaffUser('${safeId}', '${safeName}')" title="Delete">${icons.trash}</button>
+                                        </div>
                                     </td>
                                 </tr>
-                            ` : filteredEmployees.map(emp => {
-                                const empId = emp.id || emp.empId || '';
-                                const safeEmpId = escapeHTML(empId);
-                                const safeEmpName = escapeHTML(emp.name || empId);
-                                const isLocked = isEmpLocked(emp);
-                                const boundDeviceId = emp.allowedDeviceId || emp.allowed_device_id;
-                                const sessInfo = sessionLookup.get(String(empId).trim().toLowerCase());
-                                const isOnline = Boolean(sessInfo?.isOnline);
-                                const lastLoginRaw = sessInfo?.lastLoginAt || emp.last_login_at || emp.lastLoginAt || null;
-                                const lastIp = sessInfo?.lastIp || emp.last_login_ip || emp.lastLoginIp || '';
-                                const lastLoc = sessInfo?.lastLocation || emp.last_login_location || emp.lastLoginLocation || '';
-                                return `
-                                    <tr>
-                                        <td>
-                                            <div class="monogram-badge badge-purple" style="font-size: 11px;">
-                                                ${escapeHTML((emp.name || 'EM').substring(0, 2).toUpperCase())}
-                                            </div>
-                                        </td>
-                                        <td class="code-mono" style="font-family: monospace; font-weight: 600; color: var(--text-primary);">${safeEmpId}</td>
-                                        <td style="font-weight: 600; color: var(--text-primary);">${safeEmpName}</td>
-                                        <td>
-                                            <span style="background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500;">
-                                                ${escapeHTML(emp.role || 'Staff')}
-                                            </span>
-                                        </td>
-                                        <td style="color: var(--text-muted);">${escapeHTML(emp.assignedUnitId || emp.assigned_unit_id || 'All Locations')}</td>
-                                        <td>
-                                            ${!hasSessionData && !sessInfo ? `
-                                                <span style="font-size: 12px; color: var(--text-muted);">—</span>
-                                            ` : isOnline ? `
-                                                <span class="status-badge badge-active" style="cursor: pointer;" onclick="window.navigateTab('sessions')" title="View live session">
-                                                    <span class="session-dot online"></span> Online
-                                                </span>
-                                            ` : `
-                                                <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
-                                                    <span class="session-dot offline"></span> Offline
-                                                </span>
-                                            `}
-                                        </td>
-                                        <td class="tabular-nums" style="font-size: 12px; color: ${lastLoginRaw ? 'var(--text-secondary)' : 'var(--text-muted)'}; white-space: nowrap;">
-                                            ${lastLoginRaw ? escapeHTML(formatDateTime(lastLoginRaw)) : (hasSessionData ? 'Never' : '—')}
-                                        </td>
-                                        <td style="font-size: 12px;">
-                                            ${lastIp || lastLoc ? `
-                                                <div style="display: flex; flex-direction: column; gap: 2px;">
-                                                    ${lastIp ? `<code class="code-mono" style="font-size: 11.5px; font-weight: 600; color: var(--text-primary);">${escapeHTML(lastIp)}</code>` : ''}
-                                                    ${lastLoc ? `<span style="font-size: 11px; color: var(--text-muted);">${escapeHTML(lastLoc)}</span>` : ''}
-                                                </div>
-                                            ` : `<span style="color: var(--text-muted);">—</span>`}
-                                        </td>
-                                        <td>
-                                            ${boundDeviceId ? `
-                                                <span class="status-badge" style="background: rgba(37, 99, 235, 0.12); color: #3b82f6; border: 1px solid rgba(37, 99, 235, 0.28);">
-                                                    ${icons.lock} Bound: ${escapeHTML(String(boundDeviceId).substring(0, 10))}...
-                                                </span>
-                                            ` : `
-                                                <span class="status-badge" style="background: var(--bg-surface-secondary); color: var(--text-muted); border: 1px solid var(--border);">
-                                                    ${icons.unlock} Unbound
-                                                </span>
-                                            `}
-                                        </td>
-                                        <td>
-                                            <span class="status-badge ${isLocked ? 'badge-danger' : 'badge-active'}">
-                                                ${isLocked ? 'Locked' : 'Active'}
-                                            </span>
-                                        </td>
-                                        <td style="text-align: right; white-space: nowrap;">
-                                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.openUserSessionHistory && window.openUserSessionHistory('${safeEmpId}', '${escapeHTML(String(emp.name || empId).replace(/'/g, "\\'"))}')" title="Inspect session & login history">
-                                                ${icons.shield} Sessions
-                                            </button>
-                                            <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.resetStaffDevice('${safeEmpId}')" title="Unbind hardware terminal device">
-                                                ${icons.refresh} Reset Device Binding
-                                            </button>
-                                            <button type="button" class="btn btn-sm btn-secondary" style="color: ${isLocked ? 'var(--success-text)' : 'var(--warning-text)'}; margin-left: 4px;" onclick="window.toggleStaffLock('${safeEmpId}', ${!isLocked})">
-                                                ${isLocked ? `${icons.unlock} Unlock` : `${icons.lock} Lock`}
-                                            </button>
-                                            <button type="button" class="btn btn-sm btn-secondary" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); margin-left: 6px;" onclick="window.deleteStaffUser('${safeEmpId}', '${escapeHTML(String(emp.name || empId).replace(/'/g, "\\'"))}')" title="Delete staff account">
-                                                ${icons.trash} Delete
-                                            </button>
-                                        </td>
-                                    </tr>
-                                `;
-                            }).join('')}
-                        </tbody>
-                    </table>
-                </div>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
             </div>
         </div>
     `;
 };
 
+const renderMatrixView = (filtered) => {
+    const grp = aclState.catalog.find(g => g.group_key === aclState.matrixGroup) || aclState.catalog[0];
+    if (!grp) return `<div class="bento-card" style="padding:24px;color:var(--text-muted);">Loading permission catalog...</div>`;
+    const cols = filtered.slice(0, 20);
+    return `
+        <div class="bento-card">
+            <div class="bento-card-header" style="flex-wrap:wrap; gap:8px;">
+                <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    ${aclState.catalog.map(g => `
+                        <button type="button" class="pill-btn ${g.group_key === grp.group_key ? 'active' : ''}" onclick="window.setAclMatrixGroup('${escapeHTML(g.group_key)}')">
+                            ${escapeHTML(g.label)}
+                        </button>
+                    `).join('')}
+                </div>
+                <span class="status-badge" style="background:var(--bg-surface-secondary);color:var(--text-muted);border:1px solid var(--border);">
+                    ${cols.length}${filtered.length > 20 ? ` of ${filtered.length}` : ''} users
+                </span>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="corp-table acl-matrix-table">
+                    <thead>
+                        <tr>
+                            <th style="min-width:220px; position:sticky; left:0; background:var(--bg-surface); z-index:2;">Permission</th>
+                            ${cols.map(u => `<th style="text-align:center; min-width:92px;"><div style="font-weight:600;">${escapeHTML(u.name)}</div><div class="code-mono" style="font-size:10px;color:var(--text-muted);">${escapeHTML(u.id)}</div></th>`).join('')}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${grp.items.flatMap(it => it.actions.map(act => `
+                            <tr>
+                                <td style="position:sticky; left:0; background:var(--bg-surface); z-index:1; font-size:12px;">
+                                    <span style="font-weight:600;color:var(--text-primary);">${escapeHTML(it.label)}</span>
+                                    <span class="acl-act-chip">${escapeHTML(aclState.actionLabels[act] || act)}</span>
+                                </td>
+                                ${cols.map(u => {
+                                    const on = Boolean(u.full_access || u.permissions?.[it.key]?.[`can_${act}`]);
+                                    const locked = Boolean(u.is_mgmt_locked);
+                                    return `
+                                        <td style="text-align:center;">
+                                            <label class="int-switch" style="transform:scale(0.85);">
+                                                <input type="checkbox" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''} onchange="window.toggleMatrixUserPerm('${escapeHTML(u.id)}', '${escapeHTML(it.key)}', '${escapeHTML(act)}', this.checked)">
+                                                <span class="int-switch-slider"></span>
+                                            </label>
+                                        </td>
+                                    `;
+                                }).join('')}
+                            </tr>
+                        `)).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+};
+
+const renderPermissionsDrawerHTML = () => {
+    if (!aclState.drawerUserId || !aclState.drawerDraft) return '';
+    const u = aclState.users.find(x => String(x.id).toLowerCase() === String(aclState.drawerUserId).toLowerCase());
+    if (!u) return '';
+    const draft = aclState.drawerDraft;
+    const isMgmtLocked = Boolean(u.is_mgmt_locked);
+    const db = getDB();
+    const branchUnits = (db.units || []).filter(un => String(un.id || '').toLowerCase() !== 'mgmt' && String(un.code || '').toUpperCase() !== 'MGMT');
+    const q = aclState.drawerSearch.trim().toLowerCase();
+
+    return `
+        <div class="acl-drawer-backdrop" onclick="window.closeUserPermissionsDrawer()">
+            <aside class="acl-drawer" onclick="event.stopPropagation()">
+                <div class="acl-drawer-head">
+                    <div>
+                        <h3 style="margin:0; font-size:15.5px; font-weight:700; color:var(--text-primary);">${escapeHTML(u.name)} <span class="code-mono" style="font-size:12px;color:var(--text-muted);">${escapeHTML(u.id)}</span></h3>
+                        <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escapeHTML(u.group_name)} · ${escapeHTML(u.unit_name)} · ${escapeHTML(u.role)}</div>
+                    </div>
+                    <button type="button" class="close-btn" onclick="window.closeUserPermissionsDrawer()">✕</button>
+                </div>
+
+                <div class="acl-drawer-toolbar">
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:${isMgmtLocked ? 'not-allowed' : 'pointer'}; font-weight:600; font-size:12.5px;">
+                        <span class="int-switch">
+                            <input type="checkbox" ${draft.full_access ? 'checked' : ''} ${isMgmtLocked ? 'disabled' : ''} onchange="window.setDrawerFullAccess(this.checked)">
+                            <span class="int-switch-slider"></span>
+                        </span>
+                        Full Access ${isMgmtLocked ? '<span class="status-badge badge-active" style="font-size:10px;">MGMT Locked</span>' : ''}
+                    </label>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        ${!isMgmtLocked ? `
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.drawerSetAll(true)">Grant All</button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="window.drawerSetAll(false)">Revoke All</button>
+                            <select class="form-select" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="if(this.value){window.drawerCopyFrom(this.value); this.value='';}">
+                                <option value="">Copy from user...</option>
+                                ${aclState.users.filter(x => x.id !== u.id).map(x => `<option value="${escapeHTML(x.id)}">${escapeHTML(x.name)} (${escapeHTML(x.id)})</option>`).join('')}
+                            </select>
+                            ${aclState.presets.length ? `
+                                <select class="form-select" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="if(this.value){window.drawerApplyPreset(this.value); this.value='';}">
+                                    <option value="">Apply preset...</option>
+                                    ${aclState.presets.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join('')}
+                                </select>
+                            ` : ''}
+                        ` : ''}
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.drawerSaveAsPreset()">Save Preset</button>
+                    </div>
+                </div>
+
+                <div style="padding:10px 18px; border-bottom:1px solid var(--border); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <input type="text" class="form-input" style="flex:1;min-width:180px;padding:6px 10px;font-size:12.5px;" placeholder="Filter options (e.g. refund, payroll, delete)..." value="${escapeHTML(aclState.drawerSearch)}" oninput="window.setDrawerSearch(this.value)">
+                </div>
+
+                <div class="acl-drawer-body">
+                    ${!isMgmtLocked ? `
+                        <div class="acl-sec">
+                            <div class="acl-sec-head">
+                                <span>Location Scope</span>
+                                <span style="font-size:11px;color:var(--text-muted);">${draft.allowed_unit_ids.includes('*') ? 'All Locations' : `${draft.allowed_unit_ids.length} selected`}</span>
+                            </div>
+                            <div style="padding:10px 14px; display:flex; gap:10px; flex-wrap:wrap;">
+                                <label class="acl-scope-chip">
+                                    <input type="checkbox" ${draft.allowed_unit_ids.includes('*') ? 'checked' : ''} onchange="window.toggleDrawerUnitScope('*', this.checked)">
+                                    All Locations
+                                </label>
+                                ${branchUnits.map(un => `
+                                    <label class="acl-scope-chip">
+                                        <input type="checkbox" ${draft.allowed_unit_ids.includes(un.id) ? 'checked' : ''} ${draft.allowed_unit_ids.includes('*') ? 'disabled' : ''} onchange="window.toggleDrawerUnitScope('${escapeHTML(un.id)}', this.checked)">
+                                        ${escapeHTML(un.code || un.id)} · ${escapeHTML(un.name)}
+                                    </label>
+                                `).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${aclState.catalog.map(grp => {
+                        const matchedItems = grp.items.filter(it => !q || it.label.toLowerCase().includes(q) || it.key.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q));
+                        if (!matchedItems.length) return '';
+                        const expanded = q ? true : aclState.drawerExpanded.has(grp.group_key);
+                        const secTotal = matchedItems.reduce((s, it) => s + it.actions.length, 0);
+                        const secOn = matchedItems.reduce((s, it) => s + it.actions.filter(a => draft.full_access || draft.permissions[it.key]?.[`can_${a}`]).length, 0);
+                        return `
+                            <div class="acl-sec">
+                                <div class="acl-sec-head" onclick="window.toggleDrawerSection('${escapeHTML(grp.group_key)}')">
+                                    <div style="display:flex;align-items:center;gap:8px;">
+                                        <span>${expanded ? '▾' : '▸'}</span>
+                                        <span>${escapeHTML(grp.label)}</span>
+                                        <span class="tabular-nums" style="font-size:11px;color:var(--text-muted);">${secOn}/${secTotal}</span>
+                                    </div>
+                                    ${!isMgmtLocked && !draft.full_access ? `
+                                        <div style="display:flex;gap:4px;" onclick="event.stopPropagation()">
+                                            <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', true)">All On</button>
+                                            <button type="button" class="acl-mini-btn" onclick="window.drawerSetSection('${escapeHTML(grp.group_key)}', false)">All Off</button>
+                                        </div>
+                                    ` : ''}
+                                </div>
+                                ${expanded ? `
+                                    <div class="acl-sec-items">
+                                        ${matchedItems.map(it => {
+                                            const row = draft.permissions[it.key] || {};
+                                            const expVal = row.expires_at ? String(row.expires_at).slice(0, 10) : '';
+                                            return `
+                                                <div class="acl-item-row">
+                                                    <div style="flex:1; min-width:160px;">
+                                                        <div style="font-size:12.5px; font-weight:600; color:var(--text-primary);">${escapeHTML(it.label)}</div>
+                                                        <div class="code-mono" style="font-size:10px; color:var(--text-muted);">${escapeHTML(it.key)}</div>
+                                                    </div>
+                                                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                                                        ${it.actions.map(act => {
+                                                            const checked = Boolean(draft.full_access || row[`can_${act}`]);
+                                                            return `
+                                                                <label class="acl-toggle-pill ${checked ? 'is-on' : ''}">
+                                                                    <input type="checkbox" ${checked ? 'checked' : ''} ${(isMgmtLocked || draft.full_access) ? 'disabled' : ''} onchange="window.toggleDrawerPerm('${escapeHTML(it.key)}', '${escapeHTML(act)}', this.checked)">
+                                                                    <span>${escapeHTML(aclState.actionLabels[act] || act)}</span>
+                                                                </label>
+                                                            `;
+                                                        }).join('')}
+                                                        ${!isMgmtLocked && !draft.full_access ? `
+                                                            <input type="date" class="acl-expiry-input" value="${escapeHTML(expVal)}" title="Optional expiry date" onchange="window.setDrawerPermExpiry('${escapeHTML(it.key)}', this.value)">
+                                                        ` : ''}
+                                                    </div>
+                                                </div>
+                                            `;
+                                        }).join('')}
+                                    </div>
+                                ` : ''}
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+
+                <div class="acl-drawer-foot">
+                    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <span class="status-badge ${aclState.drawerDirtyCount > 0 ? 'badge-warning' : 'badge-inactive'}">
+                            ${aclState.drawerDirtyCount} pending change${aclState.drawerDirtyCount === 1 ? '' : 's'}
+                        </span>
+                        ${!isMgmtLocked ? `
+                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
+                                <input type="checkbox" ${draft.revoke_sessions ? 'checked' : ''} onchange="window.setDrawerRevokeSessions(this.checked)">
+                                Revoke active sessions
+                            </label>
+                        ` : ''}
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn btn-secondary" onclick="window.closeUserPermissionsDrawer()">Discard</button>
+                        <button type="button" class="btn btn-primary" ${isMgmtLocked ? 'disabled' : ''} onclick="window.saveDrawerPermissions()">Save &amp; Apply Live</button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    `;
+};
+
+export const renderAccessTab = () => {
+    ensurePopoverCloser();
+    if (!aclState.loaded && !aclState.loading) {
+        setTimeout(() => loadPermissionsData(false), 10);
+    }
+    const icons = getIcons();
+    const allUsers = aclState.users;
+    const filtered = getFilteredUsers();
+    const activeFilters = getActiveFilterCount();
+
+    const fullCnt = allUsers.filter(u => u.access_level === 'FULL').length;
+    const customCnt = allUsers.filter(u => u.access_level === 'CUSTOM').length;
+    const noneCnt = allUsers.filter(u => u.access_level === 'NONE').length;
+
+    return `
+        <div class="content-wrapper">
+            <div class="page-header-block">
+                <div class="page-title-text">
+                    <h1>Users &amp; Permissions</h1>
+                </div>
+                <div class="page-header-actions">
+                    <button type="button" class="btn btn-secondary" onclick="window.exportAclFilteredCSV()">
+                        ${icons.download} Export CSV
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="window.refreshPermissionsData()">
+                        ${icons.refresh} Refresh
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="window.openAddStaffModal()">
+                        ${icons.plus} Add Staff Member
+                    </button>
+                </div>
+            </div>
+
+            <div class="metrics-strip">
+                <div class="metric-strip-item">
+                    <div class="monogram-badge badge-blue">${icons.access}</div>
+                    <div>
+                        <div class="metric-strip-val tabular-nums">${allUsers.length}</div>
+                        <div class="metric-strip-label">Total Users</div>
+                    </div>
+                </div>
+                <div class="metric-strip-item">
+                    <div class="monogram-badge badge-green">${icons.check}</div>
+                    <div>
+                        <div class="metric-strip-val tabular-nums" style="color:var(--success);">${fullCnt}</div>
+                        <div class="metric-strip-label">Full Access</div>
+                    </div>
+                </div>
+                <div class="metric-strip-item">
+                    <div class="monogram-badge badge-orange">${icons.shield || icons.access}</div>
+                    <div>
+                        <div class="metric-strip-val tabular-nums">${customCnt}</div>
+                        <div class="metric-strip-label">Custom</div>
+                    </div>
+                </div>
+                <div class="metric-strip-item">
+                    <div class="monogram-badge badge-purple">${icons.lock}</div>
+                    <div>
+                        <div class="metric-strip-val tabular-nums">${noneCnt}</div>
+                        <div class="metric-strip-label">No Access</div>
+                    </div>
+                </div>
+                <div class="metric-strip-item">
+                    <div class="monogram-badge badge-blue">${icons.filter}</div>
+                    <div>
+                        <div class="metric-strip-val tabular-nums">${filtered.length} / ${allUsers.length}</div>
+                        <div class="metric-strip-label">Showing</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="filter-bar" style="margin-bottom:12px; gap:8px; flex-wrap:wrap;">
+                <div class="filter-bar-left" style="gap:8px; flex-wrap:wrap; flex:1;">
+                    <input type="text" class="form-input" style="width:220px;padding:6px 10px;font-size:12px;" placeholder="Search ID, name, group, unit..." value="${escapeHTML(aclState.search)}" oninput="window.setAclSearch(this.value)">
+                    <select class="form-select" style="width:auto;min-width:220px;padding:6px 10px;font-size:12px;" onchange="window.setAclHasPermission(this.value)">
+                        <option value="">Has permission: Any</option>
+                        ${renderPermissionSelectOptions(aclState.hasPermissionFilter)}
+                    </select>
+                    ${activeFilters > 0 ? `<button type="button" class="btn btn-sm btn-secondary" onclick="window.clearAllAclFilters()">Clear Filters (${activeFilters})</button>` : ''}
+                </div>
+                <div class="filter-bar-right" style="gap:8px;">
+                    <div class="view-mode-toggle" role="group">
+                        <button type="button" class="view-mode-btn ${aclState.viewMode === 'list' ? 'active' : ''}" onclick="window.setAclViewMode('list')">${icons.columns} User List</button>
+                        <button type="button" class="view-mode-btn ${aclState.viewMode === 'matrix' ? 'active' : ''}" onclick="window.setAclViewMode('matrix')">${icons.overview} Matrix</button>
+                    </div>
+                </div>
+            </div>
+
+            ${aclState.selectedIds.size > 0 ? `
+                <div class="acl-bulk-bar">
+                    <strong>${aclState.selectedIds.size} selected</strong>
+                    <select id="acl-bulk-perm" class="form-select" style="width:auto;min-width:230px;padding:5px 9px;font-size:12px;">
+                        ${renderPermissionSelectOptions('')}
+                    </select>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="window.runAclBulkUpdate(true)">Enable</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.runAclBulkUpdate(false)">Disable</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.clearAclSelection()">Cancel</button>
+                </div>
+            ` : ''}
+
+            ${aclState.viewMode === 'matrix'
+                ? renderMatrixView(filtered)
+                : renderUserTableView(filtered, allUsers, icons)}
+
+            ${renderPermissionsDrawerHTML()}
+        </div>
+    `;
+};
+
 // ==========================================
-// CONTROLLERS
+// FILTER / SORT / BULK CONTROLLERS
 // ==========================================
-window.setAccessStaffSearch = (val) => {
-    window.accessStaffSearch = val || '';
-    if (window.renderTabContentDOM) window.renderTabContentDOM();
+window.setAclSearch = (v) => { aclState.search = v || ''; rerender(); };
+window.setAclHasPermission = (v) => { aclState.hasPermissionFilter = v || ''; rerender(); };
+window.setAclViewMode = (m) => {
+    aclState.viewMode = m === 'matrix' ? 'matrix' : 'list';
+    try { localStorage.setItem('sri_nathi_acl_view', aclState.viewMode); } catch (_) {}
+    rerender();
 };
-
-window.updateMatrixCell = (role, modKey, val) => {
-    if (!window.rbacMatrix || Object.keys(window.rbacMatrix).length === 0) {
-        window.rbacMatrix = JSON.parse(JSON.stringify(getDefaultRbacMatrix()));
-    }
-    window.rbacMatrix[role] = window.rbacMatrix[role] || {};
-    window.rbacMatrix[role][modKey] = val;
+window.setAclMatrixGroup = (g) => { aclState.matrixGroup = g; rerender(); };
+window.toggleAclColPopover = (col) => { aclState.openPopover = aclState.openPopover === col ? null : col; rerender(); };
+window.toggleAclFilterValue = (col, val, checked) => {
+    if (checked) aclState.colFilters[col].add(val);
+    else aclState.colFilters[col].delete(val);
+    rerender();
 };
-
-window.saveRbacMatrix = async () => {
-    showLoading('Saving permissions matrix...');
-    const payload = JSON.stringify({ config: window.rbacMatrix || getDefaultRbacMatrix() });
-    const url = `${API_BASE}/api/business/rbac`;
-    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('POST', url, payload) : { 'Content-Type': 'application/json' };
-    if (!headers['Authorization']) {
-        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    try {
-        const res = await fetch(url, { method: 'POST', headers, body: payload });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.status === 'success') {
-            showSuccessOverlay('Access permissions matrix saved & active');
-        } else {
-            showToast(data.detail || data.message || `Failed to save permissions matrix (HTTP ${res.status})`, 'error');
-        }
-    } catch (e) {
-        showToast('Communication error during save', 'error');
-    } finally {
-        hideLoading();
-    }
+window.aclSelectAllFilter = (col, vals) => { vals.forEach(v => aclState.colFilters[col].add(v)); rerender(); };
+window.aclClearFilter = (col) => { aclState.colFilters[col].clear(); rerender(); };
+window.clearAllAclFilters = () => {
+    aclState.search = '';
+    aclState.hasPermissionFilter = '';
+    Object.values(aclState.colFilters).forEach(s => s.clear());
+    aclState.openPopover = null;
+    rerender();
 };
+window.toggleAclSort = (field) => {
+    if (aclState.sortField === field) aclState.sortDir = aclState.sortDir === 'asc' ? 'desc' : 'asc';
+    else { aclState.sortField = field; aclState.sortDir = 'asc'; }
+    rerender();
+};
+window.toggleAclSelectOne = (id, checked) => {
+    if (checked) aclState.selectedIds.add(id);
+    else aclState.selectedIds.delete(id);
+    rerender();
+};
+window.toggleAclSelectAllVisible = (checked) => {
+    getFilteredUsers().forEach(u => {
+        if (checked) aclState.selectedIds.add(u.id);
+        else aclState.selectedIds.delete(u.id);
+    });
+    rerender();
+};
+window.clearAclSelection = () => { aclState.selectedIds.clear(); rerender(); };
 
-window.deleteStaffUser = async (empId, empName) => {
-    if (!confirm(`Are you sure you want to delete staff account "${empName || empId}"?\n\nThis will remove their login access and terminal binding permanently.`)) {
+window.runAclBulkUpdate = async (value) => {
+    const sel = document.getElementById('acl-bulk-perm');
+    if (!sel || !sel.value) return;
+    const [resource_name, action] = sel.value.split('|');
+    const employee_ids = Array.from(aclState.selectedIds);
+    showLoading(`Updating ${employee_ids.length} user(s)...`);
+    const res = await apiReq('/api/business/permissions/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ employee_ids, resource_name, action, value }),
+    });
+    hideLoading();
+    if (!res.ok) {
+        showToast(res.json?.detail || 'Bulk update failed', 'error');
         return;
     }
+    showToast(res.json?.message || 'Bulk permissions updated', 'success');
+    aclState.selectedIds.clear();
+    await loadPermissionsData(true);
+};
 
-    showLoading(`Deleting staff account ${empId}...`);
+window.toggleMatrixUserPerm = async (empId, rkey, action, val) => {
+    const u = aclState.users.find(x => x.id === empId);
+    if (!u) return;
+    const nextRow = { ...(u.permissions?.[rkey] || {}), [`can_${action}`]: val };
+    const res = await apiReq(`/api/business/permissions/users/${encodeURIComponent(empId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissions: { [rkey]: nextRow } }),
+    });
+    if (!res.ok) {
+        showToast(res.json?.detail || 'Failed to update permission', 'error');
+        rerender();
+        return;
+    }
+    showToast('Updated live', 'success');
+    await loadPermissionsData(true);
+};
+
+window.exportAclFilteredCSV = () => {
+    const rows = getFilteredUsers();
+    if (!rows.length) return showToast('No users to export', 'info');
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['Employee ID', 'Name', 'Business Group', 'Location', 'Designation', 'Access Level', 'Enabled Toggles', 'Total Toggles', 'Portals', 'Status', 'Last Login'];
+    const lines = [header.map(esc).join(',')];
+    rows.forEach(u => {
+        lines.push([u.id, u.name, u.group_name, u.unit_name, u.role, u.access_level, u.enabled_count, u.total_count, (u.allowed_portals || []).join('; '), statusLabelForUser(u), u.last_login_at || ''].map(esc).join(','));
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sri-nathi-user-permissions-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+};
+
+// ==========================================
+// DRAWER CONTROLLERS
+// ==========================================
+window.openUserPermissionsDrawer = async (empId) => {
+    const u = aclState.users.find(x => String(x.id).toLowerCase() === String(empId).toLowerCase());
+    if (!u) return;
+    aclState.drawerUserId = u.id;
+    aclState.drawerSearch = '';
+    aclState.drawerDirtyCount = 0;
+    aclState.drawerDraft = {
+        full_access: Boolean(u.full_access),
+        allowed_unit_ids: [...(u.allowed_unit_ids || [])],
+        permissions: JSON.parse(JSON.stringify(u.permissions || {})),
+        revoke_sessions: false,
+    };
+    rerender();
+};
+window.closeUserPermissionsDrawer = () => {
+    aclState.drawerUserId = null;
+    aclState.drawerDraft = null;
+    aclState.drawerDirtyCount = 0;
+    rerender();
+};
+window.setDrawerSearch = (q) => { aclState.drawerSearch = q || ''; rerender(); };
+window.toggleDrawerSection = (gk) => {
+    if (aclState.drawerExpanded.has(gk)) aclState.drawerExpanded.delete(gk);
+    else aclState.drawerExpanded.add(gk);
+    rerender();
+};
+window.setDrawerFullAccess = (val) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.full_access = Boolean(val);
+    aclState.drawerDirtyCount += 1;
+    rerender();
+};
+window.setDrawerRevokeSessions = (val) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.revoke_sessions = Boolean(val);
+};
+window.toggleDrawerPerm = (rkey, act, val) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.permissions[rkey] = {
+        ...(aclState.drawerDraft.permissions[rkey] || {}),
+        [`can_${act}`]: Boolean(val),
+    };
+    aclState.drawerDirtyCount += 1;
+    rerender();
+};
+window.setDrawerPermExpiry = (rkey, dateStr) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.permissions[rkey] = {
+        ...(aclState.drawerDraft.permissions[rkey] || {}),
+        expires_at: dateStr ? `${dateStr}T23:59:59Z` : null,
+    };
+    aclState.drawerDirtyCount += 1;
+};
+window.toggleDrawerUnitScope = (unitId, checked) => {
+    if (!aclState.drawerDraft) return;
+    let list = [...aclState.drawerDraft.allowed_unit_ids];
+    if (unitId === '*') {
+        list = checked ? ['*'] : [];
+    } else {
+        list = list.filter(x => x !== '*');
+        if (checked && !list.includes(unitId)) list.push(unitId);
+        if (!checked) list = list.filter(x => x !== unitId);
+    }
+    aclState.drawerDraft.allowed_unit_ids = list;
+    aclState.drawerDirtyCount += 1;
+    rerender();
+};
+window.drawerSetSection = (gk, val) => {
+    const grp = aclState.catalog.find(g => g.group_key === gk);
+    if (!grp || !aclState.drawerDraft) return;
+    grp.items.forEach(it => {
+        const next = { ...(aclState.drawerDraft.permissions[it.key] || {}) };
+        it.actions.forEach(a => { next[`can_${a}`] = val; });
+        aclState.drawerDraft.permissions[it.key] = next;
+    });
+    aclState.drawerDirtyCount += grp.items.length;
+    rerender();
+};
+window.drawerSetAll = (val) => {
+    if (!aclState.drawerDraft) return;
+    aclState.drawerDraft.full_access = Boolean(val);
+    aclState.catalog.forEach(grp => grp.items.forEach(it => {
+        const next = { can_read: false, can_write: false, can_delete: false, can_approve: false, can_export: false, expires_at: null };
+        it.actions.forEach(a => { next[`can_${a}`] = val; });
+        aclState.drawerDraft.permissions[it.key] = next;
+    }));
+    aclState.drawerDirtyCount += 1;
+    rerender();
+};
+window.drawerCopyFrom = (srcEmpId) => {
+    const src = aclState.users.find(x => x.id === srcEmpId);
+    if (!src || !aclState.drawerDraft) return;
+    aclState.drawerDraft.full_access = Boolean(src.full_access);
+    aclState.drawerDraft.allowed_unit_ids = [...(src.allowed_unit_ids || [])];
+    aclState.drawerDraft.permissions = JSON.parse(JSON.stringify(src.permissions || {}));
+    aclState.drawerDirtyCount += 1;
+    showToast(`Copied permissions from ${src.name} — click Save & Apply Live`, 'info');
+    rerender();
+};
+window.drawerApplyPreset = (presetId) => {
+    const p = aclState.presets.find(x => x.id === presetId);
+    if (!p || !aclState.drawerDraft) return;
+    aclState.drawerDraft.full_access = Boolean(p.full_access);
+    aclState.drawerDraft.permissions = JSON.parse(JSON.stringify(p.permissions || {}));
+    aclState.drawerDirtyCount += 1;
+    showToast(`Applied preset "${p.name}" — click Save & Apply Live`, 'info');
+    rerender();
+};
+window.drawerSaveAsPreset = async () => {
+    const name = prompt('Preset name:');
+    if (!name || !name.trim() || !aclState.drawerDraft) return;
+    const res = await apiReq('/api/business/permissions/presets', {
+        method: 'POST',
+        body: JSON.stringify({
+            name: name.trim(),
+            full_access: aclState.drawerDraft.full_access,
+            permissions: aclState.drawerDraft.permissions,
+        }),
+    });
+    if (!res.ok) return showToast(res.json?.detail || 'Failed to save preset', 'error');
+    showToast(`Preset "${name.trim()}" saved`, 'success');
+    await loadPermissionsData(true);
+};
+window.saveDrawerPermissions = async () => {
+    if (!aclState.drawerUserId || !aclState.drawerDraft) return;
+    showLoading('Applying permissions live...');
+    const res = await apiReq(`/api/business/permissions/users/${encodeURIComponent(aclState.drawerUserId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(aclState.drawerDraft),
+    });
+    hideLoading();
+    if (!res.ok) {
+        showToast(res.json?.detail || 'Failed to save permissions', 'error');
+        return;
+    }
+    aclState.drawerUserId = null;
+    aclState.drawerDraft = null;
+    aclState.drawerDirtyCount = 0;
+    showSuccessOverlay('Permissions updated & applied live');
+    await loadPermissionsData(true);
+};
+
+// ==========================================
+// ACCOUNT LIFECYCLE CONTROLLERS (PRESERVED)
+// ==========================================
+window.deleteStaffUser = async (empId, empName) => {
+    if (!confirm(`Delete staff account "${empName || empId}"?`)) return;
+    showLoading(`Deleting ${empId}...`);
     try {
         const db = getDB();
         const emp = (db.employees || []).find(e => (e.id === empId || e.empId === empId));
-        const unitId = emp ? (emp.unit_id || emp.unitId || emp.assignedUnitId || emp.assigned_unit_id || 'unit-1') : 'unit-1';
-
+        const unitId = emp ? (emp.unit_id || emp.unitId || emp.assignedUnitId || emp.assigned_unit_id || 'mgmt') : 'mgmt';
         const res = await SecureAPIConnector.delete('employees', empId, unitId);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            showToast(body?.detail || body?.message || `Delete failed (HTTP ${res.status})`, 'error');
-            return;
-        }
-
+        if (!res.ok) return showToast(body?.detail || `Delete failed (HTTP ${res.status})`, 'error');
         db.employees = (db.employees || []).filter(e => (e.id !== empId && e.empId !== empId));
-        if (typeof window.syncLastStateKey === 'function') {
-            window.syncLastStateKey('employees', db.employees);
-        }
+        if (typeof window.syncLastStateKey === 'function') window.syncLastStateKey('employees', db.employees);
         window._sessionsTelemetryCache = null;
-
-        showSuccessOverlay(`Staff member "${empName || empId}" deleted from database`);
+        showSuccessOverlay(`Deleted "${empName || empId}"`);
+        await loadPermissionsData(true);
     } catch (e) {
-        console.error('Delete employee error:', e);
-        showToast(e?.message || 'Failed to delete staff account', 'error');
+        showToast(e?.message || 'Delete failed', 'error');
     } finally {
         hideLoading();
-        if (window.renderTabContentDOM) window.renderTabContentDOM();
+        rerender();
     }
 };
 
 window.resetStaffDevice = async (empId) => {
-    if (!confirm(`Unbind hardware device for employee "${empId}"? They will be able to bind a new terminal on next login.`)) return;
+    if (!confirm(`Unbind hardware device for "${empId}"?`)) return;
     showLoading('Resetting device binding...');
-    const url = `${API_BASE}/api/business/employee/device-reset`;
-    const bodyStr = JSON.stringify({ employee_id: empId });
-    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('POST', url, bodyStr) : { 'Content-Type': 'application/json' };
-    if (!headers['Authorization']) {
-        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-    }
-
     try {
-        const res = await fetch(url, { method: 'POST', headers, body: bodyStr });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.status === 'success') {
-            showToast('Device binding reset successfully', 'success');
-            const db = getDB();
-            if (db.employees) {
-                const emp = db.employees.find(e => (e.id === empId || e.empId === empId));
-                if (emp) { emp.allowedDeviceId = null; emp.allowed_device_id = null; }
-                if (typeof window.syncLastStateKey === 'function') window.syncLastStateKey('employees', db.employees);
-            }
-            if (window.renderTabContentDOM) window.renderTabContentDOM();
-        } else {
-            showToast(data.detail || data.message || `Failed to reset device (HTTP ${res.status})`, 'error');
-        }
-    } catch (e) {
-        showToast('Communication error', 'error');
+        const res = await apiReq('/api/business/employee/device-reset', { method: 'POST', body: JSON.stringify({ employee_id: empId }) });
+        if (!res.ok) return showToast(res.json?.detail || 'Reset failed', 'error');
+        showToast('Device binding reset', 'success');
+        await loadPermissionsData(true);
     } finally {
         hideLoading();
     }
 };
 
 window.toggleStaffLock = async (empId, newLockStatus) => {
-    const actionLabel = newLockStatus ? 'lock' : 'unlock';
-    if (!confirm(`Are you sure you want to ${actionLabel} account "${empId}"?`)) return;
-
-    showLoading(`${newLockStatus ? 'Locking' : 'Unlocking'} user account...`);
-    const url = `${API_BASE}/api/business/employee/lock-toggle`;
-    const bodyStr = JSON.stringify({ employee_id: empId, lock: Boolean(newLockStatus) });
-    const headers = SecureAPIConnector?.getHeaders ? SecureAPIConnector.getHeaders('POST', url, bodyStr) : { 'Content-Type': 'application/json' };
-    if (!headers['Authorization']) {
-        const token = localStorage.getItem('sri_nathi_jwt_token') || localStorage.getItem('sri_nathi_token');
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-    }
-
+    if (!confirm(`${newLockStatus ? 'Lock' : 'Unlock'} account "${empId}"?`)) return;
+    showLoading(`${newLockStatus ? 'Locking' : 'Unlocking'}...`);
     try {
-        const res = await fetch(url, { method: 'POST', headers, body: bodyStr });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.status === 'success') {
-            showToast(`User account ${newLockStatus ? 'locked' : 'unlocked'} successfully`, 'success');
-            const db = getDB();
-            if (db.employees) {
-                const emp = db.employees.find(e => (e.id === empId || e.empId === empId));
-                if (emp) {
-                    const nextLockedUntil = newLockStatus ? Math.floor(Date.now() / 1000) + 86400 * 365 : 0;
-                    emp.lockedUntil = nextLockedUntil;
-                    emp.locked_until = nextLockedUntil;
-                    emp.isLocked = Boolean(newLockStatus);
-                    emp.is_locked = Boolean(newLockStatus);
-                }
-                if (typeof window.syncLastStateKey === 'function') window.syncLastStateKey('employees', db.employees);
-            }
-            window._sessionsTelemetryCache = null;
-            if (window.renderTabContentDOM) window.renderTabContentDOM();
-        } else {
-            showToast(data.detail || data.message || `Failed to update account status (HTTP ${res.status})`, 'error');
-        }
-    } catch (e) {
-        showToast('Communication error', 'error');
+        const res = await apiReq('/api/business/employee/lock-toggle', { method: 'POST', body: JSON.stringify({ employee_id: empId, lock: Boolean(newLockStatus) }) });
+        if (!res.ok) return showToast(res.json?.detail || 'Lock update failed', 'error');
+        showToast(`Account ${newLockStatus ? 'locked' : 'unlocked'}`, 'success');
+        window._sessionsTelemetryCache = null;
+        await loadPermissionsData(true);
     } finally {
         hideLoading();
     }
 };
 
+// ==========================================
+// ADD STAFF MEMBER MODAL (Nantha Ventures MGMT auto-full-access preserved)
+// ==========================================
 const isMgmtGroupObj = (g) => {
     if (!g) return false;
     if (g.is_management === true || g.isManagement === true) return true;
@@ -606,20 +1000,13 @@ window.onStaffOrgChange = () => {
 window.openAddStaffModal = () => {
     const db = getDB();
     const allUnits = db.units || [];
-    const groups = (
-        Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0
-            ? window.businessGroupsList
-            : (db.business_groups || [])
-    ).filter(g => g && g.active !== false && !g.deleted_at);
+    const groups = (Array.isArray(window.businessGroupsList) && window.businessGroupsList.length > 0 ? window.businessGroupsList : (db.business_groups || []))
+        .filter(g => g && g.active !== false && !g.deleted_at);
     const orgOptionsHtml = groups.length > 0
-        ? groups.map(g => {
-            const val = g.id || g.code || '';
-            const label = g.legal_entity || g.name || g.code || g.id;
-            const mgmtFlag = isMgmtGroupObj(g) ? '1' : '0';
-            return `<option value="${escapeHTML(val)}" data-is-mgmt="${mgmtFlag}">${escapeHTML(label)}</option>`;
-        }).join('')
+        ? groups.map(g => `<option value="${escapeHTML(g.id || g.code || '')}" data-is-mgmt="${isMgmtGroupObj(g) ? '1' : '0'}">${escapeHTML(g.legal_entity || g.name || g.code || g.id)}</option>`).join('')
         : `<option value="" data-is-mgmt="0">No business groups created yet</option>`;
     const branchUnits = allUnits.filter(u => String(u.id || '').toLowerCase() !== 'mgmt' && String(u.code || '').toUpperCase() !== 'MGMT');
+
     let modalEl = document.getElementById('business-modal');
     if (!modalEl) {
         modalEl = document.createElement('div');
@@ -633,9 +1020,7 @@ window.openAddStaffModal = () => {
         <div class="modal-card" onclick="event.stopPropagation()">
             <div class="modal-header">
                 <h3>Add Staff Member</h3>
-                <button type="button" class="close-btn" onclick="window.closeModal()" title="Close dialog">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                </button>
+                <button type="button" class="close-btn" onclick="window.closeModal()">✕</button>
             </div>
             <div class="modal-body" style="padding: 24px;">
                 <div class="form-group" style="margin-bottom: 14px;">
@@ -643,24 +1028,24 @@ window.openAddStaffModal = () => {
                     <input type="text" id="staff-modal-name" class="form-input" placeholder="e.g. Ramesh Kumar">
                 </div>
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <label class="form-label">Payroll Legal Entity / Business Entity *</label>
+                    <label class="form-label">Business Entity *</label>
                     <select id="staff-modal-org" class="form-select" onchange="window.onStaffOrgChange()">
                         ${orgOptionsHtml}
                     </select>
-                    <div id="staff-modal-mgmt-note" style="display: none; margin-top: 6px; padding: 7px 10px; border-radius: 6px; background: rgba(34,197,94,0.10); border: 1px solid rgba(34,197,94,0.28); color: #4ade80; font-size: 12px;">
-                        Corporate Management selected — defaults to <strong>Corporate Management (MGMT)</strong> with <strong>full access to all modules &amp; portals</strong>.
+                    <div id="staff-modal-mgmt-note" style="display: none; margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: rgba(34,197,94,0.10); border: 1px solid rgba(34,197,94,0.28); color: #4ade80; font-size: 11.5px;">
+                        Corporate Management (MGMT) · Full Access
                     </div>
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
-                        <label class="form-label">Role *</label>
+                        <label class="form-label">Designation *</label>
                         <select id="staff-modal-role" class="form-select">
-                            <option value="Cashier">Cashier (Sales / POS)</option>
-                            <option value="Branch Manager">Branch Manager (Sales / HRMS)</option>
-                            <option value="Accountant">Accountant (Finance)</option>
-                            <option value="Kitchen Staff">Kitchen Staff (Sales / KDS)</option>
-                            <option value="Top Management">Top Management (All Portals + Console)</option>
-                            <option value="admin">Admin (All Portals + Console)</option>
+                            <option value="Cashier">Cashier</option>
+                            <option value="Branch Manager">Branch Manager</option>
+                            <option value="Accountant">Accountant</option>
+                            <option value="Kitchen Staff">Kitchen Staff</option>
+                            <option value="Top Management">Top Management</option>
+                            <option value="admin">Admin</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -673,11 +1058,11 @@ window.openAddStaffModal = () => {
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group">
                         <label class="form-label">Employee ID *</label>
-                        <input type="text" id="staff-modal-id" class="form-input code-mono" value="sn-${Date.now().toString().slice(-4)}" placeholder="e.g. sn-101">
+                        <input type="text" id="staff-modal-id" class="form-input code-mono" value="sn-${Date.now().toString().slice(-4)}">
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Login Password / PIN *</label>
-                        <input type="password" id="staff-modal-pass" class="form-input" value="" placeholder="Enter initial password">
+                        <label class="form-label">Password *</label>
+                        <input type="password" id="staff-modal-pass" class="form-input" value="" placeholder="Initial password">
                     </div>
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px;">
@@ -705,22 +1090,14 @@ window.saveNewStaff = async () => {
         selectedUnitId = 'mgmt';
         if (role !== 'admin') role = 'Top Management';
     }
-    if (!name || !empId || !pass) {
-        showToast('Please enter full name, employee ID, and password', 'error');
-        return;
-    }
-    if (!selectedUnitId) {
-        showToast('Please select an Assigned Location (or create one first)', 'error');
-        return;
-    }
+    if (!name || !empId || !pass) return showToast('Name, Employee ID, and Password required', 'error');
+    if (!selectedUnitId) return showToast('Select an Assigned Location', 'error');
 
-    showLoading('Creating staff account...');
+    showLoading('Creating account...');
     try {
         const db = getDB();
-        const roleLc = role.toLowerCase();
-        const isMgmt = isMgmtEntity || (roleLc === 'top management' || roleLc === 'admin');
+        const isMgmt = isMgmtEntity || ['top management', 'admin'].includes(role.toLowerCase());
         const dbUnitId = isMgmt ? 'mgmt' : selectedUnitId;
-
         const apiPayload = {
             id: empId,
             unit_id: dbUnitId,
@@ -731,49 +1108,25 @@ window.saveNewStaff = async () => {
             assigned_unit_id: selectedUnitId,
             can_switch_outlets: isMgmt,
             password: pass,
-            allowed_device_id: null
+            allowed_device_id: null,
         };
-
         const res = await SecureAPIConnector.upsert('employees', dbUnitId, [apiPayload]);
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body || Number(body.upserted || 0) < 1) {
-            const msg = body?.detail || body?.message || `Server rejected request (HTTP ${res.status})`;
-            showToast(`Failed to create staff member: ${msg}`, 'error');
-            return;
+            return showToast(body?.detail || `Failed (HTTP ${res.status})`, 'error');
         }
-
-        const localEmp = {
-            id: empId,
-            empId,
-            unit_id: dbUnitId,
-            name,
-            role,
-            org_code: orgCode,
-            payroll_org_code: orgCode,
-            assignedUnitId: selectedUnitId,
-            assigned_unit_id: selectedUnitId,
-            can_switch_outlets: isMgmt,
-            isLocked: false,
-            is_locked: false,
-            allowedDeviceId: null,
-            allowed_device_id: null
-        };
         db.employees = (db.employees || []).filter(e => String(e.id || e.empId || '').toLowerCase() !== empId.toLowerCase());
-        db.employees.push(localEmp);
-        window._sessionsTelemetryCache = null;
-
-        if (typeof window.syncLastStateKey === 'function') {
-            window.syncLastStateKey('employees', db.employees);
-        }
+        db.employees.push({ ...apiPayload, empId });
+        if (typeof window.syncLastStateKey === 'function') window.syncLastStateKey('employees', db.employees);
         window.closeModal();
-        showSuccessOverlay(`Staff member "${name}" (${empId}) saved to database`);
-        if (typeof window.fetchDatabaseState === 'function') {
-            window.fetchDatabaseState().catch(() => {});
+        showSuccessOverlay(`"${name}" (${empId}) created`);
+        await loadPermissionsData(true);
+        if (!isMgmt) {
+            window.openUserPermissionsDrawer(empId);
         }
     } catch (e) {
         showToast(e?.message || 'Failed to save staff member', 'error');
     } finally {
         hideLoading();
-        if (window.renderTabContentDOM) window.renderTabContentDOM();
     }
 };
