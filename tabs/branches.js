@@ -246,7 +246,7 @@ export const renderBranchesTab = () => {
 
     const activeGroupsCount = groups.filter(g => g.active !== false).length;
     const operationalCount = allUnits.filter(u => u.status !== 'INACTIVE' && u.active !== false).length;
-    const kudaguCount = allUnits.filter(u => (u.has_kudagu_addon ?? u.hasKudaguAddon ?? true) || Boolean(u.kudagu_unit_code || u.kudaguUnitCode)).length;
+    const kudaguCount = allUnits.filter(u => Boolean(u.has_kudagu_addon ?? u.hasKudaguAddon ?? false) && Boolean(u.kudagu_unit_code || u.kudaguUnitCode)).length;
     const cateringAddonCount = allUnits.filter(u => Boolean(u.has_catering_addon ?? u.hasCateringAddon)).length;
     const totalActivePos = allUnits.reduce((sum, u) => sum + Number(u.active_pos_count || 0), 0);
     const driftedBranches = driftReport.filter(d => d.drift_detected);
@@ -640,7 +640,8 @@ export const renderBranchesTab = () => {
                                     const grp = getGroupForUnit(unit);
                                     const divName = unit.group_name || grp?.name || unit.division_name || unit.divisionName || 'Nathi Hospitality';
                                     const billPrefix = unit.bill_prefix || unit.billPrefix || grp?.default_bill_prefix || 'SNR-';
-                                    const kudaguCode = unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01';
+                                    const hasKudAddon = Boolean(unit.has_kudagu_addon ?? unit.hasKudaguAddon ?? false);
+                                    const kudaguCode = hasKudAddon ? (unit.kudagu_unit_code || unit.kudaguUnitCode || '') : '';
                                     const driftRow = getDriftForUnit(unit.id);
                                     const pendingUpdate = unit.pending_update || null;
                                     const displayLabel = formatUnitDisplayName(unit);
@@ -663,7 +664,7 @@ export const renderBranchesTab = () => {
                                             </td>
                                             <td>
                                                 <div class="code-mono" style="font-size: 12px; font-weight: 700; color: var(--text-primary);">${escapeHTML(billPrefix)}</div>
-                                                <div style="font-size: 11px; color: var(--accent);">Kudagu: ${escapeHTML(kudaguCode)}</div>
+                                                ${kudaguCode ? `<div style="font-size: 11px; color: var(--accent);">Kudagu: ${escapeHTML(kudaguCode)}</div>` : `<div style="font-size: 11px; color: var(--text-muted);">No Kudagu</div>`}
                                             </td>
                                             <td>
                                                 <div class="code-mono" style="font-size: 11.5px; color: var(--text-primary);">${escapeHTML(unit.gstin || '-')}</div>
@@ -708,9 +709,9 @@ export const renderBranchesTab = () => {
                         const orgCode = resolveUnitGroupId(unit);
                         const divName = unit.group_name || grp?.name || unit.division_name || unit.divisionName || 'Nathi Hospitality';
                         const billPrefix = unit.bill_prefix || unit.billPrefix || grp?.default_bill_prefix || 'SNR-';
-                        const kudaguCode = unit.kudagu_unit_code || unit.kudaguUnitCode || 'KCF-01';
-                        const hasCatAddon = unit.has_catering_addon ?? unit.hasCateringAddon ?? false;
-                        const hasKudAddon = unit.has_kudagu_addon ?? unit.hasKudaguAddon ?? true;
+                        const hasCatAddon = Boolean(unit.has_catering_addon ?? unit.hasCateringAddon ?? false);
+                        const hasKudAddon = Boolean(unit.has_kudagu_addon ?? unit.hasKudaguAddon ?? false);
+                        const kudaguCode = hasKudAddon ? (unit.kudagu_unit_code || unit.kudaguUnitCode || '') : '';
                         const startDate = unit.operating_start_date || unit.operatingStartDate || '2024-01-01';
                         const endDate = unit.operating_end_date || unit.operatingEndDate || '';
                         const driftRow = getDriftForUnit(unit.id);
@@ -734,7 +735,7 @@ export const renderBranchesTab = () => {
                                                         ${escapeHTML(divName)}
                                                     </span>
                                                     <span class="code-mono" style="font-size: 11px; font-family: monospace; color: var(--text-muted); font-weight: 600;">Prefix: ${escapeHTML(billPrefix)}</span>
-                                                    <span style="font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Kudagu: ${escapeHTML(kudaguCode)}</span>
+                                                    ${kudaguCode ? `<span style="font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--accent-light); color: var(--accent); border: 1px solid var(--gold-border);">Kudagu: ${escapeHTML(kudaguCode)}</span>` : ''}
                                                     ${hasCatAddon ? '<span class="status-badge badge-warning" style="font-size: 10px; padding: 1px 6px;">+ Catering</span>' : ''}
                                                     ${hasKudAddon ? '<span class="status-badge" style="font-size: 10px; padding: 1px 6px; background: var(--bg-surface-secondary); color: var(--text-secondary); border: 1px solid var(--border);">+ Kudagu</span>' : ''}
                                                 </div>
@@ -1481,6 +1482,23 @@ window.onBranchGroupChange = (groupId) => {
     }
 };
 
+window.toggleBranchKudaguSection = (enabled) => {
+    const on = Boolean(enabled);
+    const topToggle = document.getElementById('branch-kudagu-toggle');
+    const addonChk = document.getElementById('branch-addon-kudagu');
+    const wrap = document.getElementById('branch-kudagu-code-wrap');
+    const input = document.getElementById('branch-kudagu-code');
+    const lbl = document.getElementById('branch-kudagu-toggle-lbl');
+    if (topToggle && topToggle.checked !== on) topToggle.checked = on;
+    if (addonChk && addonChk.checked !== on) addonChk.checked = on;
+    if (wrap) wrap.style.display = on ? 'block' : 'none';
+    if (input) {
+        input.disabled = !on;
+        if (!on) input.value = '';
+    }
+    if (lbl) lbl.textContent = on ? 'Enabled' : 'Off';
+};
+
 window.openBranchModal = (mode, branchData = null) => {
     const modalEl = ensureModalOverlay();
     const resolvedData = (typeof branchData === 'string')
@@ -1499,11 +1517,11 @@ window.openBranchModal = (mode, branchData = null) => {
     const dBillPrefix = data.bill_prefix || data.billPrefix || matchedGroup.default_bill_prefix || 'SNR-';
     const dLegalEntity = data.legal_entity || data.legalEntity || matchedGroup.legal_entity || matchedGroup.name || '';
     const dLocationType = data.location_type || data.locationType || 'BRANCH';
-    const dKudagu = data.kudagu_unit_code || data.kudaguUnitCode || 'KCF-01';
+    const dCatAddon = Boolean(data.has_catering_addon ?? data.hasCateringAddon ?? false);
+    const dKudAddon = Boolean(data.has_kudagu_addon ?? data.hasKudaguAddon ?? false);
+    const dKudagu = dKudAddon ? (data.kudagu_unit_code || data.kudaguUnitCode || '') : '';
     const dStart = data.operating_start_date || data.operatingStartDate || '2024-01-01';
     const dEnd = data.operating_end_date || data.operatingEndDate || '';
-    const dCatAddon = data.has_catering_addon ?? data.hasCateringAddon ?? false;
-    const dKudAddon = data.has_kudagu_addon ?? data.hasKudaguAddon ?? true;
 
     modalEl.innerHTML = `
         <div class="modal-card" style="max-width: 620px;" onclick="event.stopPropagation()">
@@ -1562,10 +1580,21 @@ window.openBranchModal = (mode, branchData = null) => {
                 </div>
 
                 <div style="background: var(--bg-surface-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 14px;">
-                    <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">Co-Located Kudagu Mapping &amp; Date Track</div>
-                    <div class="form-group" style="margin-bottom: 10px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: ${dKudAddon ? '10px' : '8px'};">
+                        <div style="display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; color: var(--text-primary);">
+                            Co-Located Kudagu Mapping &amp; Date Track ${infoIcon('Turn off if this branch does not have a co-located Kudagu coffee counter.')}
+                        </div>
+                        <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 11.5px; color: var(--text-secondary);">
+                            <span id="branch-kudagu-toggle-lbl">${dKudAddon ? 'Enabled' : 'Off'}</span>
+                            <span class="int-switch">
+                                <input type="checkbox" id="branch-kudagu-toggle" ${dKudAddon ? 'checked' : ''} onchange="window.toggleBranchKudaguSection(this.checked)">
+                                <span class="int-switch-slider"></span>
+                            </span>
+                        </label>
+                    </div>
+                    <div id="branch-kudagu-code-wrap" class="form-group" style="margin-bottom: 10px; display: ${dKudAddon ? 'block' : 'none'};">
                         <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code * ${infoIcon('Sub-unit code linking a co-located Kudagu coffee counter at this branch.')}</label>
-                        <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="">
+                        <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="" ${dKudAddon ? '' : 'disabled'}>
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                         <div class="form-group" style="margin-bottom: 0;">
@@ -1587,7 +1616,7 @@ window.openBranchModal = (mode, branchData = null) => {
                             <span>Enable Catering Services Add-On (Outdoor Event Contracts billed under SNC-)</span>
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
-                            <input type="checkbox" id="branch-addon-kudagu" ${dKudAddon ? 'checked' : ''} style="accent-color: var(--accent);">
+                            <input type="checkbox" id="branch-addon-kudagu" ${dKudAddon ? 'checked' : ''} style="accent-color: var(--accent);" onchange="window.toggleBranchKudaguSection(this.checked)">
                             <span>Enable Kudagu Coffee Split Billing Add-On (Tea/Coffee/Snacks billed under KCF-)</span>
                         </label>
                     </div>
@@ -1663,8 +1692,12 @@ window.saveBranch = async (mode) => {
     const divisionName = selectedGroup?.name || legalEntity;
     const locationType = document.getElementById('branch-location-type')?.value || 'BRANCH';
     const hasCateringAddon = Boolean(document.getElementById('branch-addon-catering')?.checked);
-    const hasKudaguAddon = Boolean(document.getElementById('branch-addon-kudagu')?.checked);
-    const kudaguUnitCode = document.getElementById('branch-kudagu-code')?.value.trim() || 'KCF-01';
+    const hasKudaguAddon = Boolean(document.getElementById('branch-kudagu-toggle')?.checked ?? document.getElementById('branch-addon-kudagu')?.checked);
+    const kudaguUnitCode = hasKudaguAddon ? (document.getElementById('branch-kudagu-code')?.value.trim() || null) : null;
+    if (hasKudaguAddon && !kudaguUnitCode) {
+        showToast('Enter a Mapped Kudagu Sub-Unit Code or turn off the Kudagu toggle.', 'error');
+        return;
+    }
     const operatingStartDate = document.getElementById('branch-date-start')?.value || '2024-01-01';
     const operatingEndDate = document.getElementById('branch-date-end')?.value || null;
 
