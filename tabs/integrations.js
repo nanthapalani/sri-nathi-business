@@ -197,6 +197,90 @@ const SERVICE_META = {
         secretFields: [
             { key: 'api_key', label: 'API Technician Key', placeholder: '' }
         ]
+    },
+    biometric_matrix: {
+        short: 'Matrix COSEC',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#10b981',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'COSEC API Base URL', type: 'text', placeholder: '', mono: true },
+            { key: 'username', label: 'API Username', type: 'text', placeholder: '' },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'API Key / Password', placeholder: '' }]
+    },
+    biometric_timewatch: {
+        short: 'TimeWatch',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#f59e0b',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'TimeWatch API Base URL', type: 'text', placeholder: '', mono: true },
+            { key: 'merchant_key', label: 'Merchant Key / Client ID', type: 'text', placeholder: '', mono: true },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'TimeWatch API Key', placeholder: '' }]
+    },
+    biometric_essl: {
+        short: 'eSSL / ZKTeco',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#06b6d4',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'BioTime / eTimeTrackLite URL', type: 'text', placeholder: '', mono: true },
+            { key: 'adms_enabled', label: 'Enable ADMS /iclock/cdata push', type: 'checkbox' },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'API Token / Key', placeholder: '' }]
+    },
+    biometric_hikvision: {
+        short: 'Hikvision MinMoe',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#ef4444',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'ISAPI / HikCentral Base URL', type: 'text', placeholder: '', mono: true },
+            { key: 'username', label: 'Username', type: 'text', placeholder: '' },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'API Password / Token', placeholder: '' }]
+    },
+    biometric_realtime: {
+        short: 'Realtime Biometrics',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#8b5cf6',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'Realtime API Base URL', type: 'text', placeholder: '', mono: true },
+            { key: 'adms_enabled', label: 'Enable ADMS push listener', type: 'checkbox' },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'API Token', placeholder: '' }]
+    },
+    biometric_biomax: {
+        short: 'BioMax',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#ec4899',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'BioMax API Base URL', type: 'text', placeholder: '', mono: true },
+            { key: 'adms_enabled', label: 'Enable ADMS push listener', type: 'checkbox' },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'API Token', placeholder: '' }]
+    },
+    biometric_generic: {
+        short: 'Generic Clock API',
+        categoryLabel: 'Biometric Clocks',
+        accent: '#64748b',
+        desc: '',
+        fields: [
+            { key: 'base_url', label: 'API Base URL', type: 'text', placeholder: '', mono: true },
+            { key: 'auth_header', label: 'Auth Header Name', type: 'text', placeholder: 'X-API-Key', mono: true },
+            { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' }
+        ],
+        secretFields: [{ key: 'api_key', label: 'API Key / Bearer Token', placeholder: '' }]
     }
 };
 
@@ -247,7 +331,11 @@ const serviceSummaryLine = (svc) => {
         }
         case 'endpoint_central':
             return c.base_url ? String(c.base_url).replace(/^https?:\/\//, '') : 'https://127.0.0.1:8383';
-        default: return '-';
+        default:
+            if (String(svc.service_key || '').startsWith('biometric_')) {
+                return c.base_url ? String(c.base_url).replace(/^https?:\/\//, '') : (c.adms_enabled ? 'ADMS /iclock/cdata' : 'API URL not set');
+            }
+            return '-';
     }
 };
 
@@ -258,6 +346,7 @@ const serviceIcon = (key, icons) => {
     if (key === 'smtp_email') return icons.mail;
     if (key === 'swiggy_zomato') return icons.truck || icons.webhook;
     if (key === 'endpoint_central') return icons.server || icons.shield || icons.integrations;
+    if (String(key || '').startsWith('biometric_')) return icons.clock || icons.shield || icons.sessions;
     return icons.integrations;
 };
 
@@ -331,7 +420,8 @@ const renderServicesGrid = (st, icons) => {
         { id: 'all', label: 'All Services' },
         { id: 'payments', label: 'Payments' },
         { id: 'email_cloud', label: 'Email & Cloud' },
-        { id: 'pos_delivery', label: 'POS & Delivery' }
+        { id: 'pos_delivery', label: 'POS & Delivery' },
+        { id: 'biometric', label: 'Biometric Clocks' }
     ];
 
     if (!st.loaded && st.loading) {

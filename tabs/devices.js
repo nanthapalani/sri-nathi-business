@@ -1,4 +1,6 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
+import { renderBiometricSubTab, loadBiometricData } from './devices_biometric.js?v=1';
+import { renderPrintersSubTab, loadPrintersData } from './devices_printers.js?v=1';
 import {
     infoIcon,
     API_BASE,
@@ -141,7 +143,11 @@ export const renderDevicesTab = () => {
     const filtered = getFilteredDevices();
     const isConfigured = Boolean(devState.integration?.configured);
 
-    const bodyHTML = !isConfigured && devState.loaded && devState.devices.length === 0 ? `
+    const bodyHTML = devState.subTab === 'biometric'
+        ? renderBiometricSubTab(devState.unitFilter, devState.statusFilter, devState.search)
+        : (devState.subTab === 'printers'
+            ? renderPrintersSubTab(devState.unitFilter, devState.statusFilter, devState.search)
+            : (!isConfigured && devState.loaded && devState.devices.length === 0 ? `
         <div class="bento-card" style="padding: 36px 24px; text-align: center;">
             ${renderEmptyState(
                 'ManageEngine Endpoint Central not connected',
@@ -247,7 +253,7 @@ export const renderDevicesTab = () => {
                 </table>
             </div>
         </div>
-    `)));
+    `)))));
 
     return `
         <div class="content-wrapper">
@@ -295,9 +301,9 @@ export const renderDevicesTab = () => {
 
             <div class="filter-bar" style="margin-bottom:12px; gap:8px; flex-wrap:wrap;">
                 <div class="filter-bar-left" style="gap:6px; flex-wrap:wrap;">
-                    ${['all', 'desktop', 'mdm', 'actions'].map(t => `
+                    ${['all', 'desktop', 'mdm', 'biometric', 'printers', 'actions'].map(t => `
                         <button type="button" class="pill-btn ${devState.subTab === t ? 'active' : ''}" onclick="window.setDevicesSubTab('${t}')">
-                            ${t === 'all' ? 'All Devices' : t === 'desktop' ? 'POS & Desktops' : t === 'mdm' ? 'Mobile & Tablets' : 'Action Log'}
+                            ${t === 'all' ? 'All Endpoints' : t === 'desktop' ? 'POS & Desktops' : t === 'mdm' ? 'Mobile & Tablets' : t === 'biometric' ? 'Punch Clocks' : t === 'printers' ? 'Thermal Printers' : 'Action Log'}
                         </button>
                     `).join('')}
                 </div>
@@ -328,7 +334,13 @@ export const renderDevicesTab = () => {
     `;
 };
 
-window.setDevicesSubTab = (t) => { devState.subTab = t; if (t === 'actions' && !devState.actionsLoaded) loadDevicesData(true); else rerender(); };
+window.setDevicesSubTab = (t) => {
+    devState.subTab = t;
+    if (t === 'actions' && !devState.actionsLoaded) loadDevicesData(true);
+    else if (t === 'biometric') loadBiometricData(true);
+    else if (t === 'printers') loadPrintersData(true);
+    else rerender();
+};
 window.setDevicesSearch = (v) => { devState.search = v || ''; rerender(); };
 window.setDevicesUnitFilter = (v) => { devState.unitFilter = v || 'ALL'; rerender(); };
 window.setDevicesStatusFilter = (v) => { devState.statusFilter = v || 'ALL'; rerender(); };
