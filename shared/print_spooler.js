@@ -205,13 +205,9 @@ class UniversalPrintSpooler {
 
   // 2. Format & Spool Events & Invoice Document (A4 Full-Page Alignment)
   printEventsInvoice(eventData = {}) {
-    const items = eventData.items || [
-      { description: 'Premium Buffet Service (Non-Veg & Veg Spread)', pax: 250, rate: 450, total: 112500 },
-      { description: 'Grand Hall Floral Stage Decoration & Lighting', pax: 1, rate: 25000, total: 25000 },
-      { description: 'Live Welcome Beverage Counter & Mocktail Bar', pax: 250, rate: 60, total: 15000 }
-    ];
+    const items = Array.isArray(eventData.items) ? eventData.items : [];
 
-    const subtotal = eventData.subtotal || items.reduce((acc, i) => acc + i.total, 0);
+    const subtotal = eventData.subtotal !== undefined ? Number(eventData.subtotal) : items.reduce((acc, i) => acc + Number(i.total || 0), 0);
     const cgst = Math.round(subtotal * 0.09 * 100) / 100;
     const sgst = Math.round(subtotal * 0.09 * 100) / 100;
     const totalGst = cgst + sgst;
@@ -238,14 +234,14 @@ class UniversalPrintSpooler {
           <div>
             <div style="font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase;">Billed To:</div>
             <div style="font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 2px;">${eventData.customerName || '-'}</div>
-            <div style="font-size: 12px; color: #475569;">Mobile: ${eventData.customerPhone || '+91 98421 12345'}</div>
-            <div style="font-size: 12px; color: #475569;">Venue: ${eventData.venue || 'Sri Nathi Grand Ballroom, Karur'}</div>
+            <div style="font-size: 12px; color: #475569;">Mobile: ${eventData.customerPhone || 'N/A'}</div>
+            <div style="font-size: 12px; color: #475569;">Venue: ${eventData.venue || 'N/A'}</div>
           </div>
           <div style="text-align: right;">
             <div style="font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase;">Event Details:</div>
-            <div style="font-size: 13px; font-weight: 700; color: #0F172A; margin-top: 2px;">${eventData.eventType || 'Wedding Reception & Banquet'}</div>
-            <div style="font-size: 12px; color: #475569;">Guest Count: ${eventData.guestCount || 250} Pax</div>
-            <div style="font-size: 12px; font-weight: 700; color: #16A34A; margin-top: 4px;">Status: PAID IN FULL</div>
+            <div style="font-size: 13px; font-weight: 700; color: #0F172A; margin-top: 2px;">${eventData.eventType || 'Catering Event'}</div>
+            <div style="font-size: 12px; color: #475569;">Guest Count: ${eventData.guestCount || 0} Pax</div>
+            <div style="font-size: 12px; font-weight: 700; color: #16A34A; margin-top: 4px;">Status: ${eventData.paymentStatus || 'RECORDED'}</div>
           </div>
         </div>
 

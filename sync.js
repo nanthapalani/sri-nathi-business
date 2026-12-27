@@ -411,7 +411,7 @@ window.dismissSyncToast = dismissSyncToast;
 
 export const initSync = async () => {
     // One-time wipe of old offline fake records to ensure we show true values
-    if (!localStorage.getItem('wiped_fake_records_v4')) {
+    if (!localStorage.getItem('wiped_fake_records_v5')) {
         console.log("Wiping fake offline records deeply...");
         await new Promise((resolve) => {
             const req = indexedDB.open('SriNathiOfflineDB', 1);
@@ -434,7 +434,7 @@ export const initSync = async () => {
         if (window.resetAppCache) {
             await window.resetAppCache();
         }
-        localStorage.setItem('wiped_fake_records_v4', '1');
+        localStorage.setItem('wiped_fake_records_v5', '1');
     }
 
     await refreshOfflineQueueCountCache();

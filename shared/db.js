@@ -547,6 +547,21 @@ const portalProfile = get_portal_key_profile();
 const CORE_BOOT_KEYS = portalProfile.core;
 const allowedKeys = [...portalProfile.core, ...portalProfile.lazy];
 const LOCAL_DB_CACHE = {};
+// One-time browser offline cache clean-wipe across portals (preserves session auth)
+try {
+  if (typeof window !== "undefined" && typeof localStorage !== "undefined" && !localStorage.getItem("wiped_fake_records_20261227")) {
+    ["sri_nathi_db", "sri_nathi_sales_targets", "wiped_fake_records_v4"].forEach(k => localStorage.removeItem(k));
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith("sri_nathi_db_") || k.startsWith("sri_nathi_slot_blackouts_")) {
+        localStorage.removeItem(k);
+      }
+    });
+    if (typeof indexedDB !== "undefined") {
+      try { indexedDB.deleteDatabase("SriNathiOfflineDB"); } catch (_) {}
+    }
+    localStorage.setItem("wiped_fake_records_20261227", "1");
+  }
+} catch (_) {}
 const LAST_SYNC_STATE = {}; // For diffing
 const _fetchedAtByKey = new Map();
 const _inflightByKey = new Map();
@@ -1686,47 +1701,9 @@ export const adjustInventoryStock = (itemCode, newQty, reason, userId, unitId) =
   }
   return { success: false };
 };
-// --- TELEMETRY DRIVER LOCATION SIMULATION ---
+// --- TELEMETRY DRIVER LOCATION (LIVE ONLY, ZERO FAKE DRIFT) ---
 export const simulateTelemetry = () => {
-  const db = getDB();
-  let updated = false;
-  if (db.employees) {
-    db.employees.forEach(emp => {
-      if (emp.role === "Employee" || emp.id === "sn-driver") {
-        emp.currentLatitude += (Math.random() - 0.5) * 0.0015;
-        emp.currentLongitude += (Math.random() - 0.5) * 0.0015;
-        updated = true;
-      }
-    });
-  }
-  if (db.catering_orders && db.employees && db.customers) {
-    db.catering_orders.forEach(ord => {
-      if (ord.status === "dispatched" && ord.driverId) {
-        const driver = db.employees.find(e => e.id === ord.driverId);
-        const customer = db.customers.find(c => c.id === ord.customerId);
-        if (driver && customer) {
-          const dLat = customer.latitude - driver.currentLatitude;
-          const dLon = customer.longitude - driver.currentLongitude;
-          
-          if (Math.abs(dLat) > 0.0001 || Math.abs(dLon) > 0.0001) {
-            driver.currentLatitude += dLat * 0.15;
-            driver.currentLongitude += dLon * 0.15;
-            ord.driverLatitude = driver.currentLatitude;
-            ord.driverLongitude = driver.currentLongitude;
-            ord.trackingActive = true;
-            updated = true;
-          } else {
-            ord.status = "pickup pending";
-            ord.trackingActive = false;
-            updated = true;
-          }
-        }
-      }
-    });
-  }
-  if (updated) {
-    saveDB(db);
-  }
+  // Fake Math.random GPS simulation disabled; live coordinates arrive via backend telemetry.
 };
 // --- AUTO GENERATED PICKLIST LOGIC ---
 export const generatePicklists = (order) => {
