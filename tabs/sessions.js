@@ -1046,11 +1046,12 @@ window.revokeAllUserSessions = async (employeeId, empName, count = 0) => {
 
     showLoading(`Revoking sessions for ${empName}...`);
     const url = `${API_BASE}/api/business/sessions/user/${encodeURIComponent(employeeId)}/revoke-all`;
+    const bodyStr = JSON.stringify({ keep_current: true, reason: 'Admin bulk revoke' });
     try {
         const res = await fetch(url, {
             method: 'POST',
-            headers: getAuthHeaders('POST', url, JSON.stringify({ keep_current: true })),
-            body: JSON.stringify({ keep_current: true, reason: 'Admin bulk revoke' })
+            headers: getAuthHeaders('POST', url, bodyStr),
+            body: bodyStr
         });
         const payload = await res.json().catch(() => ({}));
         if (!res.ok) {
