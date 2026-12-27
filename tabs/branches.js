@@ -684,7 +684,6 @@ export const renderBranchesTab = () => {
                                             <td style="text-align: right; white-space: nowrap;">
                                                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.openBranchModal('edit', '${safeUnitId}')">Edit</button>
                                                 <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">History</button>
-                                                <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px;" onclick="window.inspectUnitFleetDrift('${safeUnitId}')">Drift</button>
                                                 <button type="button" class="btn btn-sm btn-secondary" style="margin-left: 4px; color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
                                                     ${isActive ? 'Deactivate' : 'Activate'}
                                                 </button>
@@ -792,9 +791,6 @@ export const renderBranchesTab = () => {
                                         </button>
                                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.openEntityHistoryDrawer('LOCATION', '${safeUnitId}', '${escapeHTML(displayLabel)}')">
                                             History
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.inspectUnitFleetDrift('${safeUnitId}')">
-                                            Fleet Drift
                                         </button>
                                         <button type="button" class="btn btn-sm btn-secondary" style="color: ${isActive ? 'var(--danger)' : 'var(--success-text)'};" onclick="window.toggleBranchStatus('${safeUnitId}', ${!isActive})">
                                             ${isActive ? 'Deactivate' : 'Activate'}
