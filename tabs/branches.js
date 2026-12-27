@@ -1596,15 +1596,17 @@ window.openBranchModal = (mode, branchData = null) => {
                         <label class="form-label" style="font-size: 11.5px; font-weight: 600;">Mapped Kudagu Sub-Unit Code * ${infoIcon('Sub-unit code linking a co-located Kudagu coffee counter at this branch.')}</label>
                         <input type="text" id="branch-kudagu-code" class="form-input code-mono" value="${escapeHTML(dKudagu)}" placeholder="" ${dKudAddon ? '' : 'disabled'}>
                     </div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div style="display: grid; grid-template-columns: ${isEdit ? '1fr 1fr' : '1fr'}; gap: 10px;">
                         <div class="form-group" style="margin-bottom: 0;">
                             <label class="form-label" style="font-size: 11px;">Operating Start Date * ${infoIcon('Date this branch began live operations for reporting cutoffs.')}</label>
                             <input type="date" id="branch-date-start" class="form-input" value="${escapeHTML(dStart)}">
                         </div>
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label class="form-label" style="font-size: 11px;">Operating End Date ${infoIcon('Optional closure date; leave empty while the branch remains active.')}</label>
-                            <input type="date" id="branch-date-end" class="form-input" value="${escapeHTML(dEnd)}">
-                        </div>
+                        ${isEdit ? `
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label class="form-label" style="font-size: 11px;">Operating End Date ${infoIcon('Optional closure date; leave empty while the branch remains active.')}</label>
+                                <input type="date" id="branch-date-end" class="form-input" value="${escapeHTML(dEnd)}">
+                            </div>
+                        ` : ''}
                     </div>
                 </div>
 
