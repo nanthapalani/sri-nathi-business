@@ -347,8 +347,8 @@ class SessionGuard {
             document.cookie = "session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;";
         } catch(e) {}
 
-        // Standalone business console logout returns to console root
-        window.location.replace('/?logout=1&cb=' + Date.now());
+        // Standalone business console logout returns cleanly to console root
+        window.location.replace('/');
     }
 
     injectLockScreenStyles() {

@@ -326,6 +326,16 @@ export const triggerBootSequence = (renderCallback) => {
 
 export const initAuth = async (renderCallback) => {
     window.renderAppCallback = renderCallback;
+    // Strip legacy ?logout=1&cb=... query parameters so the URL stays clean
+    try {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.has('logout') || sp.has('cb')) {
+            sp.delete('logout');
+            sp.delete('cb');
+            const qs = sp.toString();
+            window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+        }
+    } catch (_) {}
     const token = localStorage.getItem('sri_nathi_jwt_token');
     const cachedUserRaw = localStorage.getItem('sri_nathi_session_user');
     const hasLocalExp = (() => {
