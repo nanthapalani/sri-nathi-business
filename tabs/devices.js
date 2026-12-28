@@ -13,7 +13,7 @@ import {
     closeSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 
 const devState = {
     loading: false,

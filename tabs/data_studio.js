@@ -9,7 +9,7 @@ import {
     closeSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 
 const STUDIO_TABLES = [
     { key: 'business_groups', label: 'Business Groups', schema: 'public' },

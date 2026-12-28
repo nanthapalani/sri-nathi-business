@@ -162,8 +162,13 @@ export const openSlideDrawer = (title, subtitle, bodyHTML, footerHTML = '') => {
         overlay = document.createElement('div');
         overlay.id = 'sri-slide-drawer-overlay';
         overlay.className = 'slide-drawer-overlay';
+        let downOnOverlay = false;
+        overlay.addEventListener('mousedown', (e) => {
+            downOnOverlay = (e.target === overlay);
+        });
         overlay.addEventListener('click', (e) => {
-            if (e.target === overlay) closeSlideDrawer();
+            if (downOnOverlay && e.target === overlay) closeSlideDrawer();
+            downOnOverlay = false;
         });
         document.body.appendChild(overlay);
     }

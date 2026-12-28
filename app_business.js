@@ -11,7 +11,7 @@ import {
     closeSlideDrawer,
     renderEmptyState,
     escapeHTML
-} from './utils.js?v=2';
+} from './utils.js?v=3';
 import { initAuth } from './auth.js?v=5';
 import { initSync, syncBackend } from './sync.js?v=4';
 import { initSyncUI } from './sync_ui.js?v=1';
@@ -23,7 +23,7 @@ import { renderDevicesTab } from './tabs/devices.js?v=5';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=36';
 import { renderAccessTab } from './tabs/access.js?v=51';
 import { renderSessionsTab } from './tabs/sessions.js?v=40';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=45';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=46';
 import { renderBrandingTab } from './tabs/branding.js?v=37';
 import { renderActivityTab } from './tabs/activity.js?v=36';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=40';

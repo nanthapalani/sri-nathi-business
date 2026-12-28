@@ -11,7 +11,7 @@ import {
     renderEmptyState,
     escapeHTML,
     formatDateTime
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 
 const FALLBACK_GROUPS = [];
 

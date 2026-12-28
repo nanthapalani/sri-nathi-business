@@ -1,5 +1,5 @@
 import { getDB, saveDB, LAST_SYNC_STATE, flushOfflineQueue, getOfflineQueueCount } from '/shared/db.js?v=17';
-import { API_BASE } from './utils.js?v=2';
+import { API_BASE } from './utils.js?v=3';
 
 window.auditLogs = [];
 window.rbacData = { roles: [], bindings: [] };

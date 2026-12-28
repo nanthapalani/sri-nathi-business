@@ -10,7 +10,7 @@ import {
     showLoading,
     hideLoading,
     showToast
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 
 const PORTAL_META = {
     ALL: { label: 'All Portals', badgeClass: 'portal-badge-slate' },

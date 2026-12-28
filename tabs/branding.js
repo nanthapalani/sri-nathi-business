@@ -1,5 +1,5 @@
 import { getDB, SecureAPIConnector } from '/shared/db.js?v=17';
-import { infoIcon, API_BASE, getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js?v=2';
+import { infoIcon, API_BASE, getIcons, showToast, showLoading, hideLoading, showSuccessOverlay, escapeHTML } from '../utils.js?v=3';
 
 export const renderBrandingTab = () => {
     const icons = getIcons();

@@ -7,7 +7,7 @@ import {
     getIcons,
     renderEmptyState,
     showToast
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 
 const overviewState = {
     loading: false,

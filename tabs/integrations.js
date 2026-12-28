@@ -11,7 +11,7 @@ import {
     showLoading,
     hideLoading,
     showToast
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 
 const getState = () => {
     if (!window._integrationsHubState) {
@@ -952,7 +952,7 @@ window.openServiceConfigDrawer = (serviceKey) => {
         return `
             <div class="form-group" style="margin-bottom:12px;">
                 <label class="form-label">${escapeHTML(f.label)}</label>
-                <input type="${f.type}" id="drawer-cfg-${f.key}" class="form-input ${f.mono ? 'code-mono' : ''}" value="${escapeHTML(cfg[f.key] ?? '')}" placeholder="${escapeHTML(f.placeholder || '')}">
+                <input type="${f.type}" id="drawer-cfg-${f.key}" class="form-input ${f.mono ? 'code-mono' : ''}" value="${escapeHTML(cfg[f.key] ?? '')}" placeholder="${escapeHTML(f.placeholder || '')}" autocomplete="off">
             </div>
         `;
     }).join('');

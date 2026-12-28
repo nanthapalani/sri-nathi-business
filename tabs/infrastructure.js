@@ -8,7 +8,7 @@ import {
     formatDateTime,
     renderEmptyState,
     escapeHTML
-} from '../utils.js?v=2';
+} from '../utils.js?v=3';
 import { getDB, SecureAPIConnector, getOfflineQueueCount } from '/shared/db.js?v=17';
 
 const infraQueueState = { count: 0, fetchedAt: 0, fetching: false };
