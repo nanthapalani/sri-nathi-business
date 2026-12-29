@@ -265,6 +265,34 @@ const SERVICE_META = {
             { key: 'verify_tls', label: 'Verify TLS Certificate', type: 'checkbox' },
         ],
         secretFields: [],
+    },
+    whatsapp_business: {
+        short: 'WhatsApp',
+        categoryLabel: 'Email & Cloud',
+        accent: '#22c55e',
+        desc: '',
+        fields: [
+            { key: 'phone_number_id', label: 'Meta Phone Number ID', type: 'text', placeholder: '', mono: true },
+            { key: 'waba_id', label: 'WhatsApp Business Account ID (WABA)', type: 'text', placeholder: '', mono: true },
+            { key: 'graph_version', label: 'Graph API Version', type: 'text', placeholder: 'v21.0', mono: true },
+            { key: 'default_language', label: 'Default Template Language (en / ta)', type: 'text', placeholder: 'en', mono: true },
+            { key: 'public_base_url', label: 'Customer Feedback Base URL', type: 'text', placeholder: 'https://srinathi.in', mono: true },
+            { key: 'invoice_ready_enabled', label: 'Enable Invoices / Bills notification', type: 'checkbox' },
+            { key: 'invoice_ready_template', label: 'Invoice Template Name', type: 'text', placeholder: '', mono: true },
+            { key: 'order_dispatched_enabled', label: 'Enable Dispatch Alerts', type: 'checkbox' },
+            { key: 'order_dispatched_template', label: 'Dispatch Template Name', type: 'text', placeholder: '', mono: true },
+            { key: 'event_reminder_t1_enabled', label: 'Enable T-1 Day Order Reminder', type: 'checkbox' },
+            { key: 'event_reminder_t1_template', label: 'Reminder Template Name', type: 'text', placeholder: '', mono: true },
+            { key: 'post_event_feedback_enabled', label: 'Enable Post-Event Feedback', type: 'checkbox' },
+            { key: 'post_event_feedback_template', label: 'Feedback Template Name', type: 'text', placeholder: '', mono: true },
+            { key: 'marketing_broadcast_enabled', label: 'Enable Marketing Broadcasts (opt-in only)', type: 'checkbox' },
+            { key: 'marketing_broadcast_template', label: 'Marketing Template Name', type: 'text', placeholder: '', mono: true },
+        ],
+        secretFields: [
+            { key: 'access_token', label: 'Permanent System User Access Token', placeholder: '' },
+            { key: 'webhook_verify_token', label: 'Webhook Verify Token', placeholder: '' },
+            { key: 'app_secret', label: 'Meta App Secret (HMAC)', placeholder: '' },
+        ],
     }
 };
 
@@ -326,6 +354,8 @@ const serviceSummaryLine = (svc) => {
             if (c.generic_enabled) on.push('Generic');
             return on.length ? on.join(' · ') : 'No vendors enabled';
         }
+        case 'whatsapp_business':
+            return c.phone_number_id ? `Phone ID ${c.phone_number_id}` : 'Meta Phone ID not set';
         default:
             return '-';
     }
@@ -339,6 +369,7 @@ const serviceIcon = (key, icons) => {
     if (key === 'swiggy_zomato') return icons.truck || icons.webhook;
     if (key === 'endpoint_central') return icons.server || icons.shield || icons.integrations;
     if (String(key || '').startsWith('biometric_')) return icons.clock || icons.shield || icons.sessions;
+    if (key === 'whatsapp_business') return icons.mail || icons.webhook || icons.integrations;
     return icons.integrations;
 };
 
@@ -1019,6 +1050,28 @@ window.openServiceConfigDrawer = (serviceKey) => {
         </div>
     ` : '';
 
+    const waExtraHTML = (serviceKey === 'whatsapp_business') ? `
+        <div class="int-drawer-section">
+            <div class="int-drawer-section-title">Meta Webhook Callback URL</div>
+            <div style="display:flex; gap:6px; align-items:center;">
+                <code class="code-mono" style="flex:1; font-size:11.5px; padding:7px 9px; background:var(--bg-surface-secondary); border:1px solid var(--border); border-radius:6px; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(`${window.location.origin}/api/webhooks/whatsapp`)}</code>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="window.copyTextFeedback('${escapeHTML(`${window.location.origin}/api/webhooks/whatsapp`)}', 'Webhook URL copied')">Copy</button>
+            </div>
+        </div>
+        <div class="int-drawer-section">
+            <div class="int-drawer-section-title">Send Test Template</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+                <input type="text" id="wa-test-phone" class="form-input code-mono" placeholder="10-digit mobile" autocomplete="off">
+                <input type="text" id="wa-test-template" class="form-input code-mono" value="hello_world" placeholder="Template name" autocomplete="off">
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="window.sendWhatsAppTestMsg()">Send Test</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="window.openWhatsAppLogsDrawer()">Message Logs</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="window.openWhatsAppFeedbackDrawer()">Feedback</button>
+            </div>
+        </div>
+    ` : '';
+
     const probeBannerHTML = probe ? `
         <div class="int-probe-banner ${probe.status === 'HEALTHY' ? 'ok' : (probe.status === 'FAILED' ? 'err' : 'warn')}">
             <strong>${escapeHTML(probe.status)}${probe.latency_ms != null ? ` (${probe.latency_ms}ms)` : ''}:</strong> ${escapeHTML(probe.message || '')}
@@ -1054,12 +1107,56 @@ window.openServiceConfigDrawer = (serviceKey) => {
                 </div>
             `}
             ${rzpExtraHTML}
+            ${waExtraHTML}
         `,
         `
             <button type="button" class="btn btn-secondary" onclick="window.testSingleService('${serviceKey}')">Test Connection</button>
             <button type="button" class="btn btn-primary" onclick="window.saveServiceConfigDrawer('${serviceKey}')">Save ${escapeHTML(meta.short)}</button>
         `
     );
+};
+
+window.sendWhatsAppTestMsg = async () => {
+    const to_phone = document.getElementById('wa-test-phone')?.value.trim() || '';
+    const template_name = document.getElementById('wa-test-template')?.value.trim() || 'hello_world';
+    const language = document.getElementById('drawer-cfg-default_language')?.value.trim() || 'en';
+    if (!to_phone) return showToast('Enter a recipient mobile number', 'error');
+    showLoading('Sending WhatsApp test...');
+    try {
+        const res = await apiCall('/api/business/whatsapp/test', {
+            method: 'POST',
+            body: JSON.stringify({ to_phone, template_name, language }),
+        }).then(parseEnvelope);
+        showToast(res.message || (res.ok ? 'Test sent' : 'Test failed'), res.ok ? 'success' : 'error');
+    } finally { hideLoading(); }
+};
+
+window.openWhatsAppLogsDrawer = async () => {
+    openSlideDrawer('WhatsApp Delivery Logs', '', '<div style="padding:16px;color:var(--text-muted);">Loading...</div>', '<button type="button" class="btn btn-secondary" onclick="window.openServiceConfigDrawer(\'whatsapp_business\')">Back</button>');
+    const res = await apiCall('/api/business/whatsapp/logs?limit=100').then(parseEnvelope);
+    const rows = res.data?.logs || [];
+    const s = res.data?.summary || {};
+    const html = `
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
+            <div class="bento-card" style="padding:10px;"><div style="font-size:16px;font-weight:700;">${s.sent_24h || 0}</div><div style="font-size:10.5px;color:var(--text-muted);">Sent (24h)</div></div>
+            <div class="bento-card" style="padding:10px;"><div style="font-size:16px;font-weight:700;color:${(s.failed_24h || 0) > 0 ? 'var(--danger)' : 'var(--text-primary)'};">${s.failed_24h || 0}</div><div style="font-size:10.5px;color:var(--text-muted);">Failed (24h)</div></div>
+            <div class="bento-card" style="padding:10px;"><div style="font-size:16px;font-weight:700;color:#4ade80;">${s.opted_in_customers || 0}</div><div style="font-size:10.5px;color:var(--text-muted);">Opted-In</div></div>
+        </div>
+        ${rows.length ? `<table class="corp-table"><thead><tr><th>Time</th><th>Phone</th><th>Event</th><th>Status</th></tr></thead><tbody>${rows.map(r => `<tr><td class="code-mono" style="font-size:11px;">${escapeHTML(formatDateTime(r.created_at))}</td><td class="code-mono" style="font-size:11px;">+${escapeHTML(r.phone_e164)}</td><td>${escapeHTML(r.event_type)}</td><td><span class="status-badge ${['sent','delivered','read'].includes(r.status) ? 'badge-active' : 'badge-danger'}">${escapeHTML(r.status)}</span></td></tr>`).join('')}</tbody></table>` : renderEmptyState('No WhatsApp messages sent yet', '')}
+    `;
+    openSlideDrawer(`WhatsApp Delivery Logs (${rows.length})`, '', html, '<button type="button" class="btn btn-secondary" onclick="window.openServiceConfigDrawer(\'whatsapp_business\')">Back</button>');
+};
+
+window.openWhatsAppFeedbackDrawer = async () => {
+    openSlideDrawer('Post-Event Customer Feedback', '', '<div style="padding:16px;color:var(--text-muted);">Loading...</div>', '<button type="button" class="btn btn-secondary" onclick="window.openServiceConfigDrawer(\'whatsapp_business\')">Back</button>');
+    const res = await apiCall('/api/business/whatsapp/feedback?limit=100').then(parseEnvelope);
+    const rows = res.data?.feedback || [];
+    const s = res.data?.summary || {};
+    const html = `
+        <div style="margin-bottom:12px;font-size:12.5px;color:var(--text-secondary);">Average Rating: <strong>${s.avg_rating != null ? `${s.avg_rating} / 5` : '-'}</strong> (${s.count || 0} responses)</div>
+        ${rows.length ? `<table class="corp-table"><thead><tr><th>Customer</th><th>Event</th><th>Rating</th><th>Comment</th></tr></thead><tbody>${rows.map(r => `<tr><td>${escapeHTML(r.customer_name || r.customer_id || '-')}</td><td class="code-mono" style="font-size:11px;">${escapeHTML(r.booking_ref_number || r.catering_order_id || '-')}</td><td><strong>${r.rating != null ? `${r.rating}/5` : 'Pending'}</strong></td><td style="font-size:11.5px;">${escapeHTML(r.comment || '-')}</td></tr>`).join('')}</tbody></table>` : renderEmptyState('No feedback submitted yet', '')}
+    `;
+    openSlideDrawer(`Post-Event Feedback (${rows.length})`, '', html, '<button type="button" class="btn btn-secondary" onclick="window.openServiceConfigDrawer(\'whatsapp_business\')">Back</button>');
 };
 
 window.saveServiceConfigDrawer = async (serviceKey) => {
