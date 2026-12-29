@@ -350,6 +350,27 @@ const SERVICE_META = {
             { key: 'webhook_verify_token', label: 'Webhook Verify Token', placeholder: '' },
             { key: 'app_secret', label: 'Meta App Secret (HMAC)', placeholder: '' },
         ],
+    },
+    ai_marketing_agent: {
+        short: 'Marketing AI',
+        categoryLabel: 'Email & Cloud',
+        accent: '#a855f7',
+        desc: '',
+        fields: [
+            { key: 'provider', label: 'Provider', type: 'text', placeholder: 'claude', mono: true },
+            { key: 'model_id', label: 'Claude Model ID (claude-haiku-4-5 / claude-sonnet-4-5)', type: 'text', placeholder: 'claude-haiku-4-5', mono: true },
+            { key: 'weekly_digest_enabled', label: 'Enable Weekly Email Digest', type: 'checkbox' },
+            { key: 'weekly_digest_day', label: 'Weekly Digest Day', type: 'text', placeholder: 'monday' },
+            { key: 'weekly_digest_time', label: 'Weekly Digest Time (HH:MM)', type: 'text', placeholder: '08:00', mono: true },
+            { key: 'daily_alert_enabled', label: 'Enable Daily High-Priority Alerts', type: 'checkbox' },
+            { key: 'daily_alert_time', label: 'Daily Alert Time (HH:MM)', type: 'text', placeholder: '08:30', mono: true },
+            { key: 'recipient_emails', label: 'Digest Recipient Email(s)', type: 'text', placeholder: 'nanthapalanivel@srinathi.in', mono: true },
+            { key: 'monthly_token_budget', label: 'Monthly Token Cap', type: 'number', placeholder: '500000' },
+            { key: 'language_mode', label: 'Language Mode (en_and_ta / en)', type: 'text', placeholder: 'en_and_ta', mono: true },
+        ],
+        secretFields: [
+            { key: 'anthropic_api_key', label: 'Anthropic Claude API Key', placeholder: '' },
+        ],
     }
 };
 
@@ -413,6 +434,8 @@ const serviceSummaryLine = (svc) => {
         }
         case 'whatsapp_business':
             return c.phone_number_id ? `Phone ID ${c.phone_number_id}` : 'Meta Phone ID not set';
+        case 'ai_marketing_agent':
+            return `${c.model_id || 'claude-haiku-4-5'} · ${c.weekly_digest_enabled ? 'Weekly ON' : 'Weekly OFF'}`;
         default:
             return '-';
     }
@@ -427,6 +450,7 @@ const serviceIcon = (key, icons) => {
     if (key === 'endpoint_central') return icons.server || icons.shield || icons.integrations;
     if (String(key || '').startsWith('biometric_')) return icons.clock || icons.shield || icons.sessions;
     if (key === 'whatsapp_business') return icons.mail || icons.webhook || icons.integrations;
+    if (key === 'ai_marketing_agent') return icons.activity || icons.integrations;
     return icons.integrations;
 };
 

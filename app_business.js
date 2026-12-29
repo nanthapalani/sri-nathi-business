@@ -23,7 +23,8 @@ import { renderDevicesTab } from './tabs/devices.js?v=5';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=36';
 import { renderAccessTab } from './tabs/access.js?v=51';
 import { renderSessionsTab } from './tabs/sessions.js?v=40';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=48';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=49';
+import { renderMarketingAITab } from './tabs/marketing_ai.js?v=1';
 import { renderBrandingTab } from './tabs/branding.js?v=37';
 import { renderActivityTab } from './tabs/activity.js?v=36';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=40';
@@ -133,6 +134,7 @@ const tabTitles = {
     access: 'User Roles & Access Permissions',
     sessions: 'Sessions & Logins Telemetry',
     integrations: 'Connected Services & Payment Gateways',
+    marketing_ai: 'AI Marketing Insights',
     branding: 'Corporate Brand & Legal Profile',
     activity: 'System Audit & Activity Trail',
     infrastructure: 'System Administration & Reliability Studio',
@@ -171,6 +173,8 @@ const refreshActiveTelemetryTab = () => {
         window.fetchSessionsTelemetry(true);
     } else if (window.currentTab === 'integrations' && window.refreshIntegrationsData) {
         window.refreshIntegrationsData();
+    } else if (window.currentTab === 'marketing_ai' && window.refreshMarketingAIData) {
+        window.refreshMarketingAIData();
     }
 };
 
@@ -439,6 +443,7 @@ const renderTabContent = () => {
         case 'access': return renderAccessTab();
         case 'sessions': return renderSessionsTab();
         case 'integrations': return renderIntegrationsTab();
+        case 'marketing_ai': return renderMarketingAITab();
         case 'branding': return renderBrandingTab();
         case 'activity': return renderActivityTab();
         case 'infrastructure': return renderInfrastructureTab();
@@ -742,7 +747,8 @@ export const render = () => {
                 { id: 'data_studio', label: 'Master Data Explorer', icon: icons.dataStudio },
                 { id: 'access', label: 'User Roles & Permissions', icon: icons.access },
                 { id: 'sessions', label: 'Sessions & Logins', icon: icons.shield },
-                { id: 'integrations', label: 'Connected Services', icon: icons.integrations }
+                { id: 'integrations', label: 'Connected Services', icon: icons.integrations },
+                { id: 'marketing_ai', label: 'AI Insights', icon: icons.activity || icons.integrations }
             ]
         },
         {
@@ -985,6 +991,7 @@ window.openCommandPalette = () => {
         { label: 'User Roles & Access Permissions', category: 'Navigate', action: "window.closeModal(); window.navigateTab('access');" },
         { label: 'Sessions & Logins — Active Users, IP & Location', category: 'Navigate', action: "window.closeModal(); window.navigateTab('sessions');" },
         { label: 'Connected Services & Payment Gateways', category: 'Navigate', action: "window.closeModal(); window.navigateTab('integrations');" },
+        { label: 'AI Marketing Insights — Claude Recommendations & Drafts', category: 'Navigate', action: "window.closeModal(); window.navigateTab('marketing_ai');" },
         { label: 'Corporate Brand & Legal Profile', category: 'Navigate', action: "window.closeModal(); window.navigateTab('branding');" },
         { label: 'System Audit & Activity Trail', category: 'Navigate', action: "window.closeModal(); window.navigateTab('activity');" },
         { label: 'System Reliability & Diagnostics', category: 'Navigate', action: "window.closeModal(); window.navigateTab('infrastructure');" },
