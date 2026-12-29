@@ -23,7 +23,7 @@ import { renderDevicesTab } from './tabs/devices.js?v=5';
 import { renderDataStudioTab } from './tabs/data_studio.js?v=36';
 import { renderAccessTab } from './tabs/access.js?v=51';
 import { renderSessionsTab } from './tabs/sessions.js?v=40';
-import { renderIntegrationsTab } from './tabs/integrations.js?v=47';
+import { renderIntegrationsTab } from './tabs/integrations.js?v=48';
 import { renderBrandingTab } from './tabs/branding.js?v=37';
 import { renderActivityTab } from './tabs/activity.js?v=36';
 import { renderInfrastructureTab } from './tabs/infrastructure.js?v=40';
@@ -169,6 +169,8 @@ const refreshActiveTelemetryTab = () => {
         window.refreshOverviewTelemetry(true);
     } else if (window.currentTab === 'sessions' && window.fetchSessionsTelemetry) {
         window.fetchSessionsTelemetry(true);
+    } else if (window.currentTab === 'integrations' && window.refreshIntegrationsData) {
+        window.refreshIntegrationsData();
     }
 };
 

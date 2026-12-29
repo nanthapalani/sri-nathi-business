@@ -26,6 +26,7 @@ const getState = () => {
             logSearch: '',
             services: [],
             summary: { total: 0, healthy: 0, degraded: 0, failed: 0, unverified: 0 },
+            scope: { type: 'global', id: 'GLOBAL', is_non_transacting: false },
             emailSettings: {},
             webhookRules: [],
             webhookLogs: [],
@@ -72,6 +73,62 @@ const parseEnvelope = async (res) => {
         data: json.data !== undefined ? json.data : json,
         message: json.message || json.detail || ''
     };
+};
+
+const getActiveScope = () => {
+    const b = window.activeBranchScope;
+    const g = window.activeOrgScope;
+    if (b && b !== 'ALL') {
+        const units = getDB()?.units || [];
+        const u = units.find(x => String(x.id) === String(b));
+        const label = u ? (window.formatLocationLabel ? window.formatLocationLabel(u) : (u.name || u.id)) : `Unit ${b}`;
+        const isMgmt = ['mgmt', 'org_mgmt', 'org_ventures'].includes(String(b).toLowerCase());
+        return { type: 'unit', id: String(b), label, isNonTransacting: isMgmt };
+    }
+    if (g && g !== 'ALL') {
+        const groups = window.getDynamicBusinessGroups ? window.getDynamicBusinessGroups(true) : (getDB()?.business_groups || []);
+        const grp = groups.find(x => String(x.id) === String(g) || String(x.code) === String(g));
+        const label = grp ? (grp.short_name || grp.name || grp.code || grp.id) : String(g);
+        const isMgmt = Boolean(grp?.is_management) || ['mgmt', 'org_mgmt', 'org_ventures'].includes(String(g).toLowerCase());
+        return { type: 'group', id: String(g), label, isNonTransacting: isMgmt };
+    }
+    return { type: 'global', id: 'GLOBAL', label: 'All Units (Global)', isNonTransacting: false };
+};
+
+const getServiceScopeTier = (svcOrKey) => {
+    if (svcOrKey && typeof svcOrKey === 'object') {
+        return svcOrKey.scope_tier || (['razorpay', 'upi_gateway', 'pine_labs', 'swiggy_zomato'].includes(svcOrKey.service_key) ? 'scoped' : 'global');
+    }
+    const found = getState().services.find(s => s.service_key === svcOrKey);
+    if (found?.scope_tier) return found.scope_tier;
+    return ['razorpay', 'upi_gateway', 'pine_labs', 'swiggy_zomato'].includes(String(svcOrKey || '')) ? 'scoped' : 'global';
+};
+
+const buildScopeQS = (svcOrKey = null) => {
+    const tier = svcOrKey ? getServiceScopeTier(svcOrKey) : 'scoped';
+    if (tier === 'global') return 'scope_type=global&scope_id=GLOBAL';
+    const sc = getActiveScope();
+    return `scope_type=${encodeURIComponent(sc.type)}&scope_id=${encodeURIComponent(sc.id)}`;
+};
+
+const scopePillHTML = (svc, activeScope) => {
+    const tier = getServiceScopeTier(svc);
+    if (tier === 'global') {
+        return `<span class="int-scope-pill global">Global</span>`;
+    }
+    if (activeScope.type === 'global') {
+        const cnt = Number(svc.override_count || 0);
+        const ov = cnt > 0 ? `<span class="int-scope-pill override">${cnt} override${cnt === 1 ? '' : 's'}</span>` : '';
+        return `<span class="int-scope-pill inherited">Global Default</span>${ov}`;
+    }
+    if (activeScope.isNonTransacting) {
+        return `<span class="int-scope-pill mgmt">Non-transacting</span>`;
+    }
+    if (svc.is_override) {
+        return `<span class="int-scope-pill override">${svc.effective_scope_type === 'unit' ? 'Branch Override' : 'Group Override'}</span>`;
+    }
+    const fromLabel = svc.effective_scope_type === 'group' ? 'Group' : 'Global';
+    return `<span class="int-scope-pill inherited">Inherited · ${fromLabel}</span>`;
 };
 
 const formatRelative = (iso) => {
@@ -385,9 +442,10 @@ export const loadIntegrationsData = async (force = false) => {
     st.loading = true;
     if (!st.loaded) rerender();
 
+    const reqScope = getActiveScope();
     try {
         const [intRes, emailRes, rulesRes, logsRes, rzpInfoRes] = await Promise.allSettled([
-            apiCall('/api/business/integrations').then(parseEnvelope),
+            apiCall(`/api/business/integrations?${buildScopeQS('scoped')}`).then(parseEnvelope),
             apiCall('/api/business/email-settings').then(parseEnvelope),
             apiCall('/api/business/webhooks/rules').then(parseEnvelope),
             apiCall('/api/business/webhooks/logs?limit=100').then(parseEnvelope),
@@ -398,6 +456,7 @@ export const loadIntegrationsData = async (force = false) => {
             const d = intRes.value.data || {};
             st.services = Array.isArray(d.services) ? d.services : [];
             st.summary = d.summary || st.summary;
+            st.scope = d.scope || { type: reqScope.type, id: reqScope.id, is_non_transacting: reqScope.isNonTransacting };
         }
         if (emailRes.status === 'fulfilled' && emailRes.value.ok) {
             st.emailSettings = emailRes.value.data || {};
@@ -427,9 +486,74 @@ export const loadIntegrationsData = async (force = false) => {
 };
 window.refreshIntegrationsData = () => loadIntegrationsData(true);
 
+const renderServiceCardHTML = (svc, st, icons, activeScope) => {
+    const meta = SERVICE_META[svc.service_key] || { accent: '#2563eb', desc: '', categoryLabel: svc.category };
+    const isTesting = Boolean(st.testingMap[svc.service_key] || st.testingAll);
+    const secOk = svc.secrets_configured_count > 0;
+    const isScoped = getServiceScopeTier(svc) === 'scoped';
+    const isLockedMgmt = isScoped && activeScope.isNonTransacting;
+    const modePill = svc.service_key === 'razorpay'
+        ? `<span class="int-mode-pill ${svc.mode === 'LIVE' ? 'live' : (svc.mode === 'TEST' ? 'test' : '')}">${escapeHTML(svc.mode || 'UNCONFIGURED')}</span>`
+        : '';
+    return `
+        <article class="int-service-card ${svc.enabled && !isLockedMgmt ? '' : 'is-disabled'}" style="--svc-accent: ${meta.accent};">
+            <div class="int-card-accent"></div>
+            <div class="int-card-top">
+                <div class="int-card-icon" style="background: ${meta.accent}18; color: ${meta.accent};">
+                    ${serviceIcon(svc.service_key, icons)}
+                </div>
+                <div style="flex:1; min-width:0;">
+                    <h3 class="int-card-title">${escapeHTML(svc.display_name)}</h3>
+                    <div class="int-card-cat" style="flex-wrap:wrap;">
+                        <span>${escapeHTML(meta.categoryLabel || svc.category)}</span>
+                        ${modePill}
+                        ${scopePillHTML(svc, activeScope)}
+                    </div>
+                </div>
+                <label class="int-switch" title="${isLockedMgmt ? 'Non-transacting management group' : (svc.enabled ? 'Disable service' : 'Enable service')}">
+                    <input type="checkbox" ${svc.enabled && !isLockedMgmt ? 'checked' : ''} ${isLockedMgmt ? 'disabled' : ''} onchange="window.toggleServiceEnabled('${escapeHTML(svc.service_key)}', this.checked)">
+                    <span class="int-switch-slider"></span>
+                </label>
+            </div>
+
+            <div class="int-card-meta">
+                <code class="code-mono int-card-endpoint" title="${escapeHTML(isLockedMgmt ? 'Non-transacting entity' : serviceSummaryLine(svc))}">${escapeHTML(isLockedMgmt ? 'Disabled for management group' : serviceSummaryLine(svc))}</code>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                    ${statusBadgeHTML(svc.last_test_status, svc.last_test_latency_ms, svc.enabled && !isLockedMgmt)}
+                    <span class="int-vault-chip ${secOk ? 'ok' : ''}">
+                        ${icons.lock} ${svc.secrets_configured_count}/${svc.secrets_total_count} secrets
+                    </span>
+                </div>
+            </div>
+
+            <div class="int-card-footer">
+                <span class="int-card-tested" title="${escapeHTML(svc.last_test_message || '')}">
+                    ${escapeHTML(formatRelative(svc.last_tested_at))}
+                </span>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceProbeHistory('${escapeHTML(svc.service_key)}')" title="View probe history">
+                        ${icons.activity}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-secondary ${isTesting ? 'is-testing' : ''}" onclick="window.testSingleService('${escapeHTML(svc.service_key)}')" ${isTesting || isLockedMgmt ? 'disabled' : ''}>
+                        ${icons.refresh} ${isTesting ? 'Probing…' : 'Test'}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceConfigDrawer('${escapeHTML(svc.service_key)}')" ${isLockedMgmt ? 'disabled' : ''}>
+                        Configure
+                    </button>
+                </div>
+            </div>
+        </article>
+    `;
+};
+
 const renderServicesGrid = (st, icons) => {
     const q = (st.searchQuery || '').trim().toLowerCase();
     const cat = st.categoryFilter || 'all';
+    const rawScope = getActiveScope();
+    const activeScope = {
+        ...rawScope,
+        isNonTransacting: Boolean(rawScope.isNonTransacting || (st.scope && st.scope.type === rawScope.type && st.scope.id === rawScope.id && st.scope.is_non_transacting))
+    };
 
     const filtered = st.services.filter(svc => {
         if (cat !== 'all' && svc.category !== cat) return false;
@@ -438,6 +562,9 @@ const renderServicesGrid = (st, icons) => {
         return [svc.display_name, svc.service_key, meta.desc, serviceSummaryLine(svc)]
             .filter(Boolean).join(' ').toLowerCase().includes(q);
     });
+
+    const globalServices = filtered.filter(svc => getServiceScopeTier(svc) === 'global');
+    const scopedServices = filtered.filter(svc => getServiceScopeTier(svc) === 'scoped');
 
     const categories = [
         { id: 'all', label: 'All Services' },
@@ -450,6 +577,10 @@ const renderServicesGrid = (st, icons) => {
     if (!st.loaded && st.loading) {
         return `<div class="int-card-grid">${[1,2,3,4,5,6].map(() => `<div class="int-skeleton-card"></div>`).join('')}</div>`;
     }
+
+    const branchScopeLabel = activeScope.type === 'global'
+        ? 'Global Defaults'
+        : `${activeScope.type === 'unit' ? 'Branch' : 'Group'}: ${activeScope.label}`;
 
     return `
         <div class="filter-bar" style="margin-bottom: 16px;">
@@ -471,64 +602,31 @@ const renderServicesGrid = (st, icons) => {
         </div>
 
         ${!filtered.length ? renderEmptyState('No matching services', 'Try clearing your category filter or search query.') : `
-            <div class="int-card-grid">
-                ${filtered.map(svc => {
-                    const meta = SERVICE_META[svc.service_key] || { accent: '#2563eb', desc: '', categoryLabel: svc.category };
-                    const isTesting = Boolean(st.testingMap[svc.service_key] || st.testingAll);
-                    const secOk = svc.secrets_configured_count > 0;
-                    const modePill = svc.service_key === 'razorpay'
-                        ? `<span class="int-mode-pill ${svc.mode === 'LIVE' ? 'live' : (svc.mode === 'TEST' ? 'test' : '')}">${escapeHTML(svc.mode || 'UNCONFIGURED')}</span>`
-                        : '';
-                    return `
-                        <article class="int-service-card ${svc.enabled ? '' : 'is-disabled'}" style="--svc-accent: ${meta.accent};">
-                            <div class="int-card-accent"></div>
-                            <div class="int-card-top">
-                                <div class="int-card-icon" style="background: ${meta.accent}18; color: ${meta.accent};">
-                                    ${serviceIcon(svc.service_key, icons)}
-                                </div>
-                                <div style="flex:1; min-width:0;">
-                                    <h3 class="int-card-title">${escapeHTML(svc.display_name)}</h3>
-                                    <div class="int-card-cat">
-                                        <span>${escapeHTML(meta.categoryLabel || svc.category)}</span>
-                                        ${modePill}
-                                    </div>
-                                </div>
-                                <label class="int-switch" title="${svc.enabled ? 'Disable service' : 'Enable service'}">
-                                    <input type="checkbox" ${svc.enabled ? 'checked' : ''} onchange="window.toggleServiceEnabled('${escapeHTML(svc.service_key)}', this.checked)">
-                                    <span class="int-switch-slider"></span>
-                                </label>
-                            </div>
+            ${globalServices.length ? `
+                <div class="int-section-hdr">
+                    <div class="int-section-title">
+                        <span>Global Services</span>
+                        ${infoIcon('Shared credentials across all business groups and branches.')}
+                        <span class="int-scope-pill global">Shared · All Units</span>
+                    </div>
+                </div>
+                <div class="int-card-grid" style="margin-bottom: 22px;">
+                    ${globalServices.map(svc => renderServiceCardHTML(svc, st, icons, activeScope)).join('')}
+                </div>
+            ` : ''}
 
-                            <div class="int-card-meta">
-                                <code class="code-mono int-card-endpoint" title="${escapeHTML(serviceSummaryLine(svc))}">${escapeHTML(serviceSummaryLine(svc))}</code>
-                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap;">
-                                    ${statusBadgeHTML(svc.last_test_status, svc.last_test_latency_ms, svc.enabled)}
-                                    <span class="int-vault-chip ${secOk ? 'ok' : ''}">
-                                        ${icons.lock} ${svc.secrets_configured_count}/${svc.secrets_total_count} secrets
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div class="int-card-footer">
-                                <span class="int-card-tested" title="${escapeHTML(svc.last_test_message || '')}">
-                                    ${escapeHTML(formatRelative(svc.last_tested_at))}
-                                </span>
-                                <div style="display:flex; align-items:center; gap:6px;">
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceProbeHistory('${escapeHTML(svc.service_key)}')" title="View probe history">
-                                        ${icons.activity}
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary ${isTesting ? 'is-testing' : ''}" onclick="window.testSingleService('${escapeHTML(svc.service_key)}')" ${isTesting ? 'disabled' : ''}>
-                                        ${icons.refresh} ${isTesting ? 'Probing…' : 'Test'}
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="window.openServiceConfigDrawer('${escapeHTML(svc.service_key)}')">
-                                        Configure
-                                    </button>
-                                </div>
-                            </div>
-                        </article>
-                    `;
-                }).join('')}
-            </div>
+            ${scopedServices.length ? `
+                <div class="int-section-hdr">
+                    <div class="int-section-title">
+                        <span>Branch &amp; Group Services</span>
+                        ${infoIcon('Uses the top-bar filter. Branches inherit Group or Global credentials unless overridden.')}
+                        <span class="int-scope-pill ${activeScope.isNonTransacting ? 'mgmt' : (activeScope.type === 'global' ? 'inherited' : 'override')}">${escapeHTML(branchScopeLabel)}</span>
+                    </div>
+                </div>
+                <div class="int-card-grid">
+                    ${scopedServices.map(svc => renderServiceCardHTML(svc, st, icons, activeScope)).join('')}
+                </div>
+            ` : ''}
         `}
     `;
 };
@@ -883,16 +981,16 @@ window.copyTextFeedback = async (text, label = 'Copied') => {
 };
 
 window.toggleServiceEnabled = async (serviceKey, enabled) => {
-    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}`, {
+    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}?${buildScopeQS(serviceKey)}`, {
         method: 'PUT',
         body: JSON.stringify({ enabled: Boolean(enabled) })
     }).then(parseEnvelope);
     if (!res.ok) {
         showToast(res.message || 'Failed to update toggle', 'error');
     } else {
-        const svc = getState().services.find(s => s.service_key === serviceKey);
-        if (svc && res.data) Object.assign(svc, res.data);
         showToast(`${SERVICE_META[serviceKey]?.short || serviceKey} ${enabled ? 'enabled' : 'disabled'}`, 'success');
+        await loadIntegrationsData(true);
+        return;
     }
     rerender();
 };
@@ -902,7 +1000,7 @@ window.testSingleService = async (serviceKey) => {
     st.testingMap[serviceKey] = true;
     rerender();
     try {
-        const res = await apiCall(`/api/business/integrations/test/${encodeURIComponent(serviceKey)}`, { method: 'POST' }).then(parseEnvelope);
+        const res = await apiCall(`/api/business/integrations/test/${encodeURIComponent(serviceKey)}?${buildScopeQS(serviceKey)}`, { method: 'POST' }).then(parseEnvelope);
         const d = res.data || {};
         const svc = st.services.find(s => s.service_key === serviceKey);
         if (svc) {
@@ -927,7 +1025,7 @@ window.testAllServicesSweep = async () => {
     st.testingAll = true;
     rerender();
     try {
-        const res = await apiCall('/api/business/integrations/test-all', { method: 'POST' }).then(parseEnvelope);
+        const res = await apiCall(`/api/business/integrations/test-all?${buildScopeQS('scoped')}`, { method: 'POST' }).then(parseEnvelope);
         if (res.ok && Array.isArray(res.data?.results)) {
             res.data.results.forEach(r => {
                 const svc = st.services.find(s => s.service_key === r.service_key);
@@ -1082,34 +1180,60 @@ window.openServiceConfigDrawer = (serviceKey) => {
         </div>
     ` : '');
 
+    const activeScope = getActiveScope();
+    const tier = getServiceScopeTier(svc);
+    const isScopedSub = tier === 'scoped' && activeScope.type !== 'global';
+    const isInheritedView = isScopedSub && Boolean(svc.is_inherited) && !svc.is_override;
+    const scopeSubtitle = tier === 'global'
+        ? `${meta.categoryLabel} · Global (All Units)`
+        : (isScopedSub ? `${meta.categoryLabel} · ${activeScope.type === 'unit' ? 'Branch' : 'Group'}: ${activeScope.label}` : `${meta.categoryLabel} · Global Default`);
+    const inheritBannerHTML = isScopedSub ? `
+        <div class="int-drawer-section" style="border-top:none; padding-top:0;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-surface-secondary);">
+                <div style="min-width:0;">
+                    <div style="font-size:12px; font-weight:600; color:var(--text-primary);">Inherit from ${svc.effective_scope_type === 'group' ? 'Group' : 'Global'}</div>
+                    <div style="font-size:11px; color:var(--text-muted);">${svc.is_override ? 'Using custom override for this scope' : `Active source: ${svc.effective_scope_type === 'group' ? 'Group' : 'Global'}`}</div>
+                </div>
+                <label class="int-switch">
+                    <input type="checkbox" id="drawer-svc-inherit" ${isInheritedView ? 'checked' : ''} onchange="const b=document.getElementById('drawer-scoped-fields'); if(b){ b.style.opacity=this.checked?'0.45':'1'; b.style.pointerEvents=this.checked?'none':'auto'; }">
+                    <span class="int-switch-slider"></span>
+                </label>
+            </div>
+        </div>
+    ` : '';
+
     openSlideDrawer(
         svc.display_name,
-        `${meta.categoryLabel} · Encrypted PostgreSQL Vault`,
+        scopeSubtitle,
         `
             ${probeBannerHTML}
-            <div class="int-drawer-section">
-                <div class="int-drawer-section-title">Connection Settings</div>
-                <label class="int-check-row" style="margin-bottom:12px;">
-                    <input type="checkbox" id="drawer-svc-enabled" ${svc.enabled ? 'checked' : ''}>
-                    <span><strong>Service Enabled</strong></span>
-                </label>
-                ${fieldsHTML}
+            ${inheritBannerHTML}
+            <div id="drawer-scoped-fields" style="${isInheritedView ? 'opacity:0.45; pointer-events:none;' : ''}">
+                <div class="int-drawer-section">
+                    <div class="int-drawer-section-title">Connection Settings</div>
+                    <label class="int-check-row" style="margin-bottom:12px;">
+                        <input type="checkbox" id="drawer-svc-enabled" ${svc.enabled ? 'checked' : ''}>
+                        <span><strong>Service Enabled</strong></span>
+                    </label>
+                    ${fieldsHTML}
+                </div>
+                ${vendorGroupsHTML ? `
+                    <div class="int-drawer-section">
+                        <div class="int-drawer-section-title">Biometric Vendors (Toggle to Configure)</div>
+                        ${vendorGroupsHTML}
+                    </div>
+                ` : `
+                    <div class="int-drawer-section">
+                        <div class="int-drawer-section-title">Encrypted Secrets (MultiFernet)</div>
+                        ${secretsHTML}
+                    </div>
+                `}
             </div>
-            ${vendorGroupsHTML ? `
-                <div class="int-drawer-section">
-                    <div class="int-drawer-section-title">Biometric Vendors (Toggle to Configure)</div>
-                    ${vendorGroupsHTML}
-                </div>
-            ` : `
-                <div class="int-drawer-section">
-                    <div class="int-drawer-section-title">Encrypted Secrets (MultiFernet)</div>
-                    ${secretsHTML}
-                </div>
-            `}
             ${rzpExtraHTML}
             ${waExtraHTML}
         `,
         `
+            ${isScopedSub && svc.is_override ? `<button type="button" class="btn btn-secondary" style="color:var(--danger); border-color:var(--danger-border); margin-right:auto;" onclick="window.revertServiceOverride('${serviceKey}')">Revert Override</button>` : ''}
             <button type="button" class="btn btn-secondary" onclick="window.testSingleService('${serviceKey}')">Test Connection</button>
             <button type="button" class="btn btn-primary" onclick="window.saveServiceConfigDrawer('${serviceKey}')">Save ${escapeHTML(meta.short)}</button>
         `
@@ -1190,22 +1314,48 @@ window.saveServiceConfigDrawer = async (serviceKey) => {
         });
     }
 
+    const activeScope = getActiveScope();
+    const isScopedSub = getServiceScopeTier(serviceKey) === 'scoped' && activeScope.type !== 'global';
+    const inheritEl = document.getElementById('drawer-svc-inherit');
+    const payload = { enabled, config, secrets };
+    if (isScopedSub && inheritEl) {
+        payload.inherit_parent = Boolean(inheritEl.checked);
+    }
+
     showLoading(`Saving ${meta.short}...`);
     try {
-        const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}`, {
+        const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}?${buildScopeQS(serviceKey)}`, {
             method: 'PUT',
-            body: JSON.stringify({ enabled, config, secrets })
+            body: JSON.stringify(payload)
         }).then(parseEnvelope);
         if (!res.ok) {
             showToast(res.message || 'Save failed', 'error');
             return;
         }
-        const st = getState();
-        const idx = st.services.findIndex(s => s.service_key === serviceKey);
-        if (idx >= 0) st.services[idx] = res.data;
         showToast(`${meta.short} saved securely`, 'success');
+        await loadIntegrationsData(true);
         window.openServiceConfigDrawer(serviceKey);
-        rerender();
+    } finally {
+        hideLoading();
+    }
+};
+
+window.revertServiceOverride = async (serviceKey) => {
+    const activeScope = getActiveScope();
+    if (activeScope.type === 'global') return;
+    if (!confirm(`Revert ${SERVICE_META[serviceKey]?.short || serviceKey} override for "${activeScope.label}" back to inherited parent?`)) return;
+    showLoading('Reverting override...');
+    try {
+        const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}/override?${buildScopeQS(serviceKey)}`, {
+            method: 'DELETE'
+        }).then(parseEnvelope);
+        if (!res.ok) {
+            showToast(res.message || 'Failed to revert override', 'error');
+            return;
+        }
+        showToast('Reverted to parent credentials', 'success');
+        await loadIntegrationsData(true);
+        window.openServiceConfigDrawer(serviceKey);
     } finally {
         hideLoading();
     }
@@ -1213,17 +1363,14 @@ window.saveServiceConfigDrawer = async (serviceKey) => {
 
 window.clearServiceSecret = async (serviceKey, secretKey) => {
     if (!confirm(`Clear stored secret "${secretKey}" for ${serviceKey}?`)) return;
-    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}`, {
+    const res = await apiCall(`/api/business/integrations/${encodeURIComponent(serviceKey)}?${buildScopeQS(serviceKey)}`, {
         method: 'PUT',
         body: JSON.stringify({ clear_secrets: [secretKey] })
     }).then(parseEnvelope);
     if (res.ok) {
-        const st = getState();
-        const idx = st.services.findIndex(s => s.service_key === serviceKey);
-        if (idx >= 0) st.services[idx] = res.data;
         showToast(`Cleared ${secretKey}`, 'success');
+        await loadIntegrationsData(true);
         window.openServiceConfigDrawer(serviceKey);
-        rerender();
     } else {
         showToast(res.message || 'Failed to clear secret', 'error');
     }
